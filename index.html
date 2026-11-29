@@ -53,9 +53,6 @@
     }
 
     /* 프롬프터 모드 전용 스타일 */
-    .prompter-mode-active #slideContent {
-      cursor: pointer;
-    }
     .prompter-active-line {
       background-color: #2563eb !important;
       color: #bfdbfe !important;
@@ -447,26 +444,23 @@
 
           <div id="bookSlideCard" class="book-slide-card flex-1 h-full rounded-xl md:rounded-2xl p-4 sm:p-6 md:p-8 flex flex-col justify-between overflow-hidden relative">
             <!-- 프롬프터 안내 및 컨트롤 배너 -->
-            <div id="prompterGuideBanner" class="hidden flex-shrink-0 mb-2.5 px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 shadow-xs">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <i class="fa-solid fa-display"></i>
-                <span class="truncate">자동 프롬프터 · <strong>Enter</strong>/<strong>클릭</strong>: 다음 줄 · <strong>Space</strong>: 일시정지</span>
-              </div>
+            <div id="prompterGuideBanner" class="hidden flex-shrink-0 mb-2 pb-1.5 border-b border-[#e5dec9] text-stone-500 text-[11px] font-normal flex flex-wrap items-center justify-between gap-2">
+              <span class="truncate">Space(PC) · 화면 클릭(안드로이드): 일시정지/재개</span>
 
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <button onclick="togglePrompterPause()" id="btnPrompterPause" class="px-2 py-0.5 rounded bg-blue-800/80 hover:bg-blue-900 text-white text-[10px] font-bold transition flex items-center gap-1" title="일시정지 / 재개 (Space)">
-                  <i id="prompterPauseIcon" class="fa-solid fa-pause text-[9px]"></i>
-                  <span id="prompterPauseText">일시정지</span>
-                </button>
+              <div class="flex items-center gap-2 flex-shrink-0 text-[10px] text-stone-500">
+                <span id="prompterPauseBadge" class="flex items-center gap-1">
+                  <i id="prompterPauseIcon" class="fa-solid fa-play text-[8px] text-emerald-600"></i>
+                  <span id="prompterPauseText">재생 중</span>
+                </span>
 
-                <select id="prompterSpeedSelect" onchange="changePrompterSpeed(this.value)" class="bg-blue-800/80 hover:bg-blue-900 text-white text-[10px] font-bold rounded px-1.5 py-0.5 border border-blue-400/40 focus:outline-none cursor-pointer" title="글자 진행 속도">
+                <select id="prompterSpeedSelect" onchange="changePrompterSpeed(this.value)" class="bg-transparent hover:bg-stone-200/50 text-stone-600 text-[10px] rounded px-1 py-0.5 border border-[#dcd5c7] focus:outline-none cursor-pointer" title="글자 진행 속도">
                   <option value="140">느림 (0.6x)</option>
                   <option value="90" selected>보통 (1.0x)</option>
                   <option value="60">빠름 (1.5x)</option>
                   <option value="38">매우빠름 (2.2x)</option>
                 </select>
 
-                <span id="prompterLineCounter" class="text-[10px] bg-blue-950/70 px-2 py-0.5 rounded font-mono">0 / 0</span>
+                <span id="prompterLineCounter" class="text-stone-400 font-mono">0 / 0</span>
               </div>
             </div>
 
@@ -2127,11 +2121,11 @@
       if (!icon || !text) return;
 
       if (isPrompterPaused) {
-        icon.className = "fa-solid fa-play text-[9px] text-amber-300";
-        text.textContent = "재개";
-      } else {
-        icon.className = "fa-solid fa-pause text-[9px]";
+        icon.className = "fa-solid fa-pause text-[8px] text-amber-600";
         text.textContent = "일시정지";
+      } else {
+        icon.className = "fa-solid fa-play text-[8px] text-emerald-600";
+        text.textContent = "재생 중";
       }
     }
 
@@ -2166,14 +2160,15 @@
     function setupPrompterClickHandler() {
       const slideContentEl = document.getElementById("slideContent");
       const slideHeaderEl = document.getElementById("slideHeaderContainer");
+      const isAndroid = /Android/i.test(navigator.userAgent);
 
       const handleAreaClick = (e) => {
-        if (!isPrompterActive || isInlineEditing) return;
+        if (!isAndroid || !isPrompterActive || isInlineEditing) return;
         if (e.target.closest("button, a, input, textarea, select")) return;
         const sel = window.getSelection();
         if (sel && sel.toString().trim().length > 0) return;
 
-        advancePrompterLine();
+        togglePrompterPause();
       };
 
       if (slideContentEl) slideContentEl.addEventListener("click", handleAreaClick);
@@ -4017,12 +4012,6 @@
       }
       const tag = document.activeElement.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
-      if (isPrompterActive && e.key === "Enter") {
-        e.preventDefault();
-        advancePrompterLine();
-        return;
-      }
 
       if (isPrompterActive && e.code === "Space") {
         e.preventDefault();
