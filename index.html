@@ -2158,21 +2158,44 @@
     }
 
     function setupPrompterClickHandler() {
-      const slideContentEl = document.getElementById("slideContent");
-      const slideHeaderEl = document.getElementById("slideHeaderContainer");
-      const isAndroid = /Android/i.test(navigator.userAgent);
+      const cardEl = document.getElementById("bookSlideCard");
+      if (!cardEl) return;
 
-      const handleAreaClick = (e) => {
-        if (!isAndroid || !isPrompterActive || isInlineEditing) return;
-        if (e.target.closest("button, a, input, textarea, select")) return;
-        const sel = window.getSelection();
-        if (sel && sel.toString().trim().length > 0) return;
+      let tapStartX = 0;
+      let tapStartY = 0;
+      let tapStartTime = 0;
+      let isMultiTouch = false;
 
-        togglePrompterPause();
-      };
+      cardEl.addEventListener("touchstart", (e) => {
+        if (!isPrompterActive || isInlineEditing) return;
+        if (e.touches.length > 1) {
+          isMultiTouch = true;
+          return;
+        }
+        isMultiTouch = false;
+        tapStartX = e.touches[0].clientX;
+        tapStartY = e.touches[0].clientY;
+        tapStartTime = Date.now();
+      }, { passive: true });
 
-      if (slideContentEl) slideContentEl.addEventListener("click", handleAreaClick);
-      if (slideHeaderEl) slideHeaderEl.addEventListener("click", handleAreaClick);
+      cardEl.addEventListener("touchend", (e) => {
+        if (!isPrompterActive || isInlineEditing || isMultiTouch) return;
+        if (e.target.closest("button, a, input, textarea, select, #prompterGuideBanner")) return;
+
+        const touch = e.changedTouches[0];
+        if (!touch) return;
+
+        const diffX = Math.abs(touch.clientX - tapStartX);
+        const diffY = Math.abs(touch.clientY - tapStartY);
+        const duration = Date.now() - tapStartTime;
+
+        // 스크롤이나 좌우 스와이프, 길게 누르기가 아닌 순수 화면 탭만 인식
+        if (diffX < 15 && diffY < 15 && duration < 400) {
+          const sel = window.getSelection();
+          if (sel && sel.toString().trim().length > 0) return;
+          togglePrompterPause();
+        }
+      }, { passive: true });
     }
 
     // 도서 검색 기능
