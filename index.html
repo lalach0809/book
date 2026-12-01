@@ -276,8 +276,8 @@
           <i class="fa-solid fa-user-pen mr-0.5 text-stone-400"></i>저자
         </span>
         <span class="text-stone-300">•</span>
-        <span id="readingProgressDisplay" class="text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 truncate">
-          <i class="fa-solid fa-circle-check mr-0.5 text-emerald-600"></i>0% 완독
+        <span id="readingProgressDisplay" class="text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 truncate" title="전체 슬라이드 대비 현재 열람 위치">
+          <i class="fa-solid fa-book-open mr-0.5 text-emerald-600"></i>0% (0/0)
         </span>
       </div>
 
@@ -420,12 +420,12 @@
             </button>
 
             <!-- 음성 읽기(TTS) 버튼 그룹 -->
-            <div class="flex items-center bg-[#faf8f5] border border-[#dcd5c7] rounded-lg p-0.5 shadow-2xs">
-              <button onclick="toggleTTS()" id="btnTTSPlay" class="px-2 py-0.5 text-[11px] font-semibold text-stone-600 hover:text-emerald-700 rounded flex items-center gap-1 transition" title="음성 낭독">
+            <div class="flex items-center bg-[#faf8f5] border border-[#dcd5c7] rounded-lg overflow-hidden shadow-2xs">
+              <button onclick="toggleTTS()" id="btnTTSPlay" class="px-2 py-1 text-[11px] font-bold text-stone-600 hover:bg-emerald-50 hover:text-emerald-700 flex items-center gap-1 transition" title="음성 낭독">
                 <i id="ttsPlayIcon" class="fa-solid fa-volume-high text-emerald-600 text-xs"></i>
                 <span id="ttsStatusText" class="hidden sm:inline text-[10px]">읽기</span>
               </button>
-              <button onclick="stopTTS()" id="btnTTSStop" class="p-1 text-stone-400 hover:text-rose-600 rounded transition" title="정지">
+              <button onclick="stopTTS()" id="btnTTSStop" class="px-1.5 py-1 text-[11px] text-stone-400 hover:bg-rose-50 hover:text-rose-600 border-l border-[#e5dec9] flex items-center justify-center transition" title="정지">
                 <i class="fa-solid fa-stop text-xs"></i>
               </button>
             </div>
@@ -454,10 +454,10 @@
               <span id="prompterGuideText" class="truncate">Space(PC) · 화면 클릭(안드로이드): 일시정지/재개</span>
 
               <div class="flex items-center gap-2 flex-shrink-0 text-[10px] text-stone-500">
-                <span id="prompterPauseBadge" class="flex items-center gap-1">
+                <button type="button" id="prompterPauseBadge" onclick="handlePrompterBannerPauseClick()" class="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-stone-200/70 transition cursor-pointer" title="클릭하여 일시정지/재개">
                   <i id="prompterPauseIcon" class="fa-solid fa-play text-[8px] text-emerald-600"></i>
                   <span id="prompterPauseText">재생 중</span>
-                </span>
+                </button>
 
                 <select id="prompterSpeedSelect" onchange="changePrompterSpeed(this.value)" class="bg-transparent hover:bg-stone-200/50 text-stone-600 text-[10px] rounded px-1 py-0.5 border border-[#dcd5c7] focus:outline-none cursor-pointer" title="재생 및 글자 진행 속도">
                   <option value="115">느림 (1.0x)</option>
@@ -1686,28 +1686,32 @@
       const barElem = document.getElementById("readingProgressBar");
 
       if (!currentBookData.tree) {
-        if (displayElem) displayElem.innerHTML = `<i class="fa-solid fa-circle-check mr-1 text-emerald-600"></i>0% 완독`;
+        if (displayElem) displayElem.innerHTML = `<i class="fa-solid fa-book-open mr-1 text-emerald-600"></i>0% (0/0)`;
         if (barElem) barElem.style.width = "0%";
         return;
       }
 
       const slideNodes = getFlattenedSlideNodes();
-      const totalCount = slideNodes.length;
-      
-      let doneCount = 0;
-      if (CURRENT_USER_ID && cloudReadingProgress[CURRENT_USER_ID] && cloudReadingProgress[CURRENT_USER_ID][currentBookData.title]) {
-        const userProg = cloudReadingProgress[CURRENT_USER_ID][currentBookData.title];
-        doneCount = slideNodes.filter(n => userProg.includes(n.id)).length;
+      let totalSlides = 0;
+      let currentPos = 0;
+      let foundCurrent = false;
+
+      for (const n of slideNodes) {
+        const nodeSlideCount = Array.isArray(n.slides) ? n.slides.length : 0;
+        if (!foundCurrent && selectedLeafNode && n.id === selectedLeafNode.id) {
+          if (nodeSlideCount > 0) {
+            const safeIdx = Math.max(0, Math.min(currentSlideIdx, nodeSlideCount - 1));
+            currentPos = totalSlides + safeIdx + 1;
+          }
+          foundCurrent = true;
+        }
+        totalSlides += nodeSlideCount;
       }
 
-      const percent = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+      const percent = totalSlides > 0 ? Math.round((currentPos / totalSlides) * 100) : 0;
 
       if (displayElem) {
-        if (CURRENT_USER_ID) {
-          displayElem.innerHTML = `<i class="fa-solid fa-circle-check mr-1 text-emerald-600"></i>${percent}% (${doneCount}/${totalCount})`;
-        } else {
-          displayElem.innerHTML = `<i class="fa-solid fa-user-lock mr-1 text-stone-400"></i>로그인 시 집계`;
-        }
+        displayElem.innerHTML = `<i class="fa-solid fa-book-open mr-1 text-emerald-600"></i>${percent}% (${currentPos}/${totalSlides})`;
       }
       if (barElem) {
         barElem.style.width = `${percent}%`;
@@ -1785,6 +1789,7 @@
         const dots = document.getElementById("dotsContainer");
         if (dots) dots.innerHTML = "";
         updateBookmarkButtonUI();
+        updateOverallProgress();
         stopTTS();
         stopPrompter();
         cancelInlineEdit();
@@ -2168,6 +2173,14 @@
       return 2.0;                  // 매우빠름 (2.0x)
     }
 
+    function handlePrompterBannerPauseClick() {
+      if (isTTSPrompterActive) {
+        toggleTTSPrompterPause();
+      } else if (isPrompterActive) {
+        togglePrompterPause();
+      }
+    }
+
     function changePrompterSpeed(msVal) {
       const parsed = parseInt(msVal, 10);
       if (!isNaN(parsed) && parsed > 0) {
@@ -2179,14 +2192,18 @@
         startPrompterTimer();
       }
       if (isTTSPrompterActive && !isTTSPrompterPaused) {
-        // 속도 변경을 TTS 음성과 프롬프터 모두에 즉시 반영하기 위해 현재 세그먼트부터 재시작
+        // 속도 변경을 TTS 음성과 프롬프터 모두에 현재 위치부터 즉시 반영
         if ("speechSynthesis" in window && ttsSegments.length > 0 && currentSegmentIndex < ttsSegments.length) {
+          if (isTTSPlaying) {
+            captureCurrentSegmentProgress();
+          }
           clearTTSPrompterTimer();
+          ttsSpeakGeneration++;
           ttsLineStartTime = 0;
           ttsLinePausedAccumMs = 0;
           ttsBoundaryTargetIdx = -1;
           window.speechSynthesis.cancel();
-          speakNextSegment();
+          speakNextSegment(true);
         } else {
           startTTSPrompterCharTimer();
         }
@@ -2385,15 +2402,48 @@
       }
     }
 
-    function activateTTSPrompterLine(lineTarget, segIndex = 0) {
+    function activateTTSPrompterLine(lineTarget, segIndex = 0, isResume = false) {
       if (lineTarget === null || lineTarget === undefined) return;
 
-      // 같은 글머리기호 내 다음 언어 세그먼트로 넘어간 경우, 이전 세그먼트 경계를 초기화하고 시작 위치 보정
-      if (ttsPrompterCurrentLineTarget === lineTarget) {
+      let el = null;
+      if (lineTarget === "title") {
+        el = document.getElementById("slideTitle");
+      } else {
+        el = document.querySelector(`[data-tts-line="${lineTarget}"]`);
+      }
+
+      // 같은 글머리기호 내 다음 언어 세그먼트 또는 일시정지 후 재개(isResume)인 경우
+      if (ttsPrompterCurrentLineTarget === lineTarget && el && el.classList.contains("prompter-active-line") && ttsPrompterLineCharSpans.length > 0) {
         ttsBoundaryTargetIdx = -1;
         const range = getSegmentSpanRangeOnLine(segIndex);
-        if (range.start > ttsPrompterCharIndex) {
-          syncTTSPrompterCharsUpTo(range.start);
+        if (isResume) {
+          const seg = ttsSegments[segIndex];
+          const segLen = Math.max(1, (seg && seg.text ? seg.text.length : 1));
+          const ratio = Math.max(0, Math.min(1, currentSegCharOffset / segLen));
+          const expectedSpanIdx = Math.round(range.start + ratio * (range.end - range.start));
+          if (expectedSpanIdx > ttsPrompterCharIndex) {
+            syncTTSPrompterCharsUpTo(expectedSpanIdx);
+          }
+          // 재개 시 남은 글자 구간에 맞춰 타이머 및 보정 기준 재설정
+          let remUnits = 0;
+          for (let i = ttsPrompterCharIndex; i < ttsPrompterLineWeights.length; i++) {
+            remUnits += ttsPrompterLineWeights[i];
+          }
+          ttsLineTotalUnits = remUnits;
+          ttsLineRateUsed = ttsPrompterRate;
+          ttsLineStartTime = performance.now();
+          ttsLinePausedAccumMs = 0;
+          ttsLinePauseStart = 0;
+          if (!isTTSPrompterPaused) {
+            startTTSPrompterCharTimer();
+          }
+        } else {
+          if (range.start > ttsPrompterCharIndex) {
+            syncTTSPrompterCharsUpTo(range.start);
+          }
+          if (!isTTSPrompterPaused && !ttsPrompterTimer && ttsPrompterCharIndex < ttsPrompterLineCharSpans.length) {
+            startTTSPrompterCharTimer();
+          }
         }
         return;
       }
@@ -2404,13 +2454,6 @@
       ttsPrompterCharIndex = 0;
       ttsBoundaryTargetIdx = -1;
 
-      let el = null;
-      if (lineTarget === "title") {
-        el = document.getElementById("slideTitle");
-      } else {
-        el = document.querySelector(`[data-tts-line="${lineTarget}"]`);
-      }
-
       const lines = getPrompterLineElements();
       const counterEl = document.getElementById("prompterLineCounter");
       if (el) {
@@ -2419,10 +2462,19 @@
         ttsPrompterLineWeights = computeLineCharWeights(ttsPrompterLineCharSpans);
         el.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
+        if (isResume && currentSegCharOffset > 0) {
+          const range = getSegmentSpanRangeOnLine(segIndex);
+          const seg = ttsSegments[segIndex];
+          const segLen = Math.max(1, (seg && seg.text ? seg.text.length : 1));
+          const ratio = Math.max(0, Math.min(1, currentSegCharOffset / segLen));
+          const expectedSpanIdx = Math.round(range.start + ratio * (range.end - range.start));
+          syncTTSPrompterCharsUpTo(expectedSpanIdx);
+        }
+
         let units = 0;
-        ttsPrompterLineWeights.forEach(w => {
-          units += w;
-        });
+        for (let i = ttsPrompterCharIndex; i < ttsPrompterLineWeights.length; i++) {
+          units += ttsPrompterLineWeights[i];
+        }
         ttsLineTotalUnits = units;
         ttsLineRateUsed = ttsPrompterRate;
         ttsLineStartTime = performance.now();
@@ -2564,42 +2616,24 @@
       ttsPrompterCurrentLineTarget = null;
       ttsPrompterCharIndex = 0;
       ttsPrompterLineCharSpans = [];
+      ttsPrompterLineWeights = [];
       ttsLineStartTime = 0;
       ttsLinePausedAccumMs = 0;
       ttsLinePauseStart = 0;
       ttsBoundaryTargetIdx = -1;
       clearPrompterHighlight();
       updateTTSPrompterUI();
-      if (isTTSPlaying || isTTSPaused) {
+      if (isTTSPlaying || isTTSPaused || pendingNextSlideAutoRead) {
         stopTTS();
       }
     }
 
     function toggleTTSPrompterPause() {
       if (!isTTSPrompterActive || !("speechSynthesis" in window)) return;
-      const synth = window.speechSynthesis;
-
-      if (isTTSPrompterPaused) {
-        if (ttsLinePauseStart > 0) {
-          ttsLinePausedAccumMs += (performance.now() - ttsLinePauseStart);
-          ttsLinePauseStart = 0;
-        }
-        synth.resume();
-        isTTSPrompterPaused = false;
-        isTTSPaused = false;
-        isTTSPlaying = true;
-        updateTTSButtonUI(true);
-        updatePrompterPauseUI();
-        startTTSPrompterCharTimer();
+      if (isTTSPrompterPaused || isTTSPaused) {
+        resumeTTS();
       } else {
-        ttsLinePauseStart = performance.now();
-        synth.pause();
-        isTTSPrompterPaused = true;
-        isTTSPaused = true;
-        isTTSPlaying = false;
-        clearTTSPrompterTimer();
-        updateTTSButtonUI(false, true);
-        updatePrompterPauseUI();
+        pauseTTS();
       }
     }
 
@@ -4139,6 +4173,16 @@
 
     let ttsSegments = [];
     let currentSegmentIndex = 0;
+    let currentSegCharOffset = 0;
+    let ttsSpeakGeneration = 0;
+    let segSpeakStartTime = 0;
+    let segStartOffset = 0;
+    let segLastBoundaryCharIndex = 0;
+    let segStartSpanIndex = 0;
+    let ttsRateUsedForSeg = 1.25;
+    let pendingNextSlideAutoRead = false;
+    let slideAdvanceTimer = null;
+    let ttsOnStartFallbackTimer = null;
 
     function clearTTSHighlight() {
       document.querySelectorAll('.tts-active-line').forEach(el => {
@@ -4161,6 +4205,145 @@
         el.classList.add('tts-active-line');
         el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
+    }
+
+    function clearTTSAuxiliaryTimers() {
+      if (slideAdvanceTimer) {
+        clearTimeout(slideAdvanceTimer);
+        slideAdvanceTimer = null;
+      }
+      if (ttsOnStartFallbackTimer) {
+        clearTimeout(ttsOnStartFallbackTimer);
+        ttsOnStartFallbackTimer = null;
+      }
+    }
+
+    function snapOffsetToWordStart(text, rawOffset) {
+      if (!text) return 0;
+      let idx = Math.max(0, Math.min(text.length, Math.floor(rawOffset)));
+      if (idx <= 2) return 0;
+      if (idx >= text.length) return text.length;
+
+      // 현재 단어 중간에 걸렸다면 최대 14자 이내에서 공백/구두점 바로 뒤(단어 시작)로 보정
+      for (let back = 0; back <= 14 && (idx - back) > 0; back++) {
+        const prevCh = text[idx - back - 1];
+        if (/[\s,.;:!?]/.test(prevCh)) {
+          return idx - back;
+        }
+      }
+      return idx;
+    }
+
+    function captureCurrentSegmentProgress() {
+      if (currentSegmentIndex < 0 || currentSegmentIndex >= ttsSegments.length) return;
+      const seg = ttsSegments[currentSegmentIndex];
+      const fullText = seg.text || "";
+      const spokenText = fullText.slice(segStartOffset);
+      if (!spokenText) {
+        currentSegCharOffset = fullText.length;
+        return;
+      }
+
+      let relOffset = 0;
+      if (segLastBoundaryCharIndex > 0) {
+        relOffset = segLastBoundaryCharIndex;
+      } else if (
+        isTTSPrompterActive &&
+        ttsPrompterCurrentLineTarget === seg.lineTarget &&
+        ttsPrompterCharIndex > segStartSpanIndex
+      ) {
+        const range = getSegmentSpanRangeOnLine(currentSegmentIndex);
+        const spanSpan = Math.max(1, range.end - segStartSpanIndex);
+        const ratio = Math.max(0, Math.min(1, (ttsPrompterCharIndex - segStartSpanIndex) / spanSpan));
+        relOffset = Math.round(ratio * spokenText.length);
+      } else if (segSpeakStartTime > 0) {
+        const elapsedMs = Math.max(0, performance.now() - segSpeakStartTime - 70);
+        const estUnits = (elapsedMs * Math.max(0.5, ttsRateUsedForSeg)) / Math.max(80, ttsMeasuredMsPerUnit);
+        let accUnits = 0;
+        let walked = 0;
+        for (let i = 0; i < spokenText.length; i++) {
+          accUnits += getCharSpeechWeight(spokenText[i]);
+          if (accUnits >= estUnits) {
+            walked = i;
+            break;
+          }
+          walked = i + 1;
+        }
+        relOffset = walked;
+      }
+
+      const rawFullOffset = segStartOffset + relOffset;
+      const snapped = snapOffsetToWordStart(fullText, rawFullOffset);
+
+      if (snapped >= fullText.length - 1) {
+        currentSegmentIndex++;
+        currentSegCharOffset = 0;
+      } else {
+        currentSegCharOffset = snapped;
+      }
+    }
+
+    function pauseTTS() {
+      if (!("speechSynthesis" in window)) return;
+      if (!isTTSPlaying && !pendingNextSlideAutoRead) return;
+
+      const synth = window.speechSynthesis;
+      ttsSpeakGeneration++;
+      clearTTSAuxiliaryTimers();
+      clearTTSPrompterTimer();
+
+      if (isTTSPlaying && !pendingNextSlideAutoRead) {
+        captureCurrentSegmentProgress();
+      }
+
+      isTTSPlaying = false;
+      isTTSPaused = true;
+
+      if (isTTSPrompterActive) {
+        if (ttsLineStartTime > 0 && ttsLinePauseStart === 0) {
+          ttsLinePauseStart = performance.now();
+        }
+        isTTSPrompterPaused = true;
+        updatePrompterPauseUI();
+      }
+
+      updateTTSButtonUI(false, true);
+
+      try {
+        synth.cancel();
+      } catch (e) {}
+    }
+
+    function resumeTTS() {
+      if (!("speechSynthesis" in window)) return;
+      if (!isTTSPaused && !isTTSPrompterPaused) return;
+
+      isTTSPaused = false;
+      isTTSPlaying = true;
+
+      if (isTTSPrompterActive) {
+        if (ttsLinePauseStart > 0) {
+          ttsLinePausedAccumMs += (performance.now() - ttsLinePauseStart);
+          ttsLinePauseStart = 0;
+        }
+        isTTSPrompterPaused = false;
+        updatePrompterPauseUI();
+      }
+
+      updateTTSButtonUI(true);
+
+      if (pendingNextSlideAutoRead) {
+        pendingNextSlideAutoRead = false;
+        startReadingCurrentSlide(false);
+        return;
+      }
+
+      if (!ttsSegments || ttsSegments.length === 0 || currentSegmentIndex >= ttsSegments.length) {
+        startReadingCurrentSlide(true);
+        return;
+      }
+
+      speakNextSegment(true);
     }
 
     function startReadingCurrentSlide(includeNodeTitle = true) {
@@ -4225,14 +4408,22 @@
         return;
       }
 
-      synth.cancel();
+      ttsSpeakGeneration++;
+      clearTTSAuxiliaryTimers();
+      try {
+        if (synth.paused) synth.resume();
+        synth.cancel();
+      } catch (e) {}
+
       ttsSegments = segments;
       currentSegmentIndex = 0;
+      currentSegCharOffset = 0;
+      pendingNextSlideAutoRead = false;
       isTTSPlaying = true;
       isTTSPaused = false;
       updateTTSButtonUI(true);
 
-      speakNextSegment();
+      speakNextSegment(false);
     }
 
     function toggleTTS() {
@@ -4241,26 +4432,18 @@
         return;
       }
 
-      const synth = window.speechSynthesis;
-
       if (isTTSPrompterActive) {
         toggleTTSPrompterPause();
         return;
       }
 
       if (isTTSPaused) {
-        synth.resume();
-        isTTSPaused = false;
-        isTTSPlaying = true;
-        updateTTSButtonUI(true);
+        resumeTTS();
         return;
       }
 
       if (isTTSPlaying) {
-        synth.pause();
-        isTTSPaused = true;
-        isTTSPlaying = false;
-        updateTTSButtonUI(false, true);
+        pauseTTS();
         return;
       }
 
@@ -4273,13 +4456,18 @@
       startReadingCurrentSlide(true);
     }
 
-    function speakNextSegment() {
+    function speakNextSegment(isResume = false) {
       const synth = window.speechSynthesis;
+      clearTTSAuxiliaryTimers();
+
+      if (isTTSPaused || (isTTSPrompterActive && isTTSPrompterPaused)) {
+        return;
+      }
 
       if (currentSegmentIndex >= ttsSegments.length) {
         clearTTSHighlight();
         if (isTTSPrompterActive) {
-          finishTTSPrompterCurrentLine();
+          finishTTSPrompterCurrentLine(false);
           clearPrompterHighlight();
           ttsPrompterCurrentLineTarget = null;
         }
@@ -4293,9 +4481,12 @@
           recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
           currentSlideIdx++;
           renderSlideViewer();
+          pendingNextSlideAutoRead = true;
 
-          setTimeout(() => {
-            if (isTTSPlaying) {
+          slideAdvanceTimer = setTimeout(() => {
+            slideAdvanceTimer = null;
+            if (isTTSPlaying && !isTTSPaused && pendingNextSlideAutoRead) {
+              pendingNextSlideAutoRead = false;
               startReadingCurrentSlide(false);
             }
           }, 400);
@@ -4308,9 +4499,36 @@
 
       const segIdxAtSpeak = currentSegmentIndex;
       const seg = ttsSegments[segIdxAtSpeak];
-      ttsUtterance = new SpeechSynthesisUtterance(seg.text);
+      const fullText = seg.text || "";
+      const startOff = Math.max(0, Math.min(fullText.length, currentSegCharOffset));
+      const textToSpeak = fullText.slice(startOff).trim();
+
+      if (!textToSpeak) {
+        currentSegmentIndex++;
+        currentSegCharOffset = 0;
+        speakNextSegment(false);
+        return;
+      }
+
+      const myGen = ++ttsSpeakGeneration;
+      const rateToUse = isTTSPrompterActive ? ttsPrompterRate : 1.25;
+
+      segStartOffset = startOff;
+      segLastBoundaryCharIndex = 0;
+      segStartSpanIndex = ttsPrompterCharIndex;
+      ttsRateUsedForSeg = rateToUse;
+      segSpeakStartTime = performance.now();
+
+      // 재개 시 오디오 엔진 초기화보다 먼저 하이라이트를 즉시 복원
+      if (isTTSPrompterActive) {
+        activateTTSPrompterLine(seg.lineTarget, segIdxAtSpeak, isResume);
+      } else {
+        highlightTTSLine(seg.lineTarget);
+      }
+
+      ttsUtterance = new SpeechSynthesisUtterance(textToSpeak);
       ttsUtterance.lang = seg.lang;
-      ttsUtterance.rate = isTTSPrompterActive ? ttsPrompterRate : 1.25;
+      ttsUtterance.rate = rateToUse;
       ttsUtterance.pitch = ttsVoicePitch || 1.0;
 
       if (seg.lang === "en-US") {
@@ -4321,26 +4539,38 @@
         if (koVoice) ttsUtterance.voice = koVoice;
       }
 
-      ttsUtterance.onstart = () => {
+      let didStart = false;
+      const handleUtteranceActivated = () => {
+        if (didStart || myGen !== ttsSpeakGeneration) return;
+        if (isTTSPaused || (isTTSPrompterActive && isTTSPrompterPaused)) return;
+        didStart = true;
+        segSpeakStartTime = performance.now();
         isTTSPlaying = true;
         isTTSPaused = false;
         updateTTSButtonUI(true);
         if (isTTSPrompterActive) {
           isTTSPrompterPaused = false;
           updatePrompterPauseUI();
-          activateTTSPrompterLine(seg.lineTarget, segIdxAtSpeak);
+          activateTTSPrompterLine(seg.lineTarget, segIdxAtSpeak, isResume);
         } else {
           highlightTTSLine(seg.lineTarget);
         }
       };
 
+      ttsUtterance.onstart = handleUtteranceActivated;
+      ttsOnStartFallbackTimer = setTimeout(handleUtteranceActivated, 320);
+
       ttsUtterance.onboundary = (e) => {
-        if (!isTTSPrompterActive || isTTSPrompterPaused) return;
-        if (typeof e.charIndex !== "number" || e.charIndex <= 0 || !seg.text) return;
-        if (ttsPrompterCurrentLineTarget !== seg.lineTarget) return;
+        if (myGen !== ttsSpeakGeneration) return;
+        if (isTTSPaused || (isTTSPrompterActive && isTTSPrompterPaused)) return;
+        if (typeof e.charIndex !== "number" || e.charIndex <= 0 || !textToSpeak) return;
+
+        segLastBoundaryCharIndex = e.charIndex;
+        if (!isTTSPrompterActive || ttsPrompterCurrentLineTarget !== seg.lineTarget) return;
 
         const range = getSegmentSpanRangeOnLine(segIdxAtSpeak);
-        const ratio = Math.max(0, Math.min(1, e.charIndex / Math.max(1, seg.text.length)));
+        const absCharIdx = Math.min(fullText.length, startOff + e.charIndex);
+        const ratio = Math.max(0, Math.min(1, absCharIdx / Math.max(1, fullText.length)));
         const targetSpanIdx = Math.round(range.start + ratio * (range.end - range.start));
         ttsBoundaryTargetIdx = targetSpanIdx;
 
@@ -4350,7 +4580,12 @@
       };
 
       ttsUtterance.onend = () => {
-        if (isTTSPlaying && currentSegmentIndex === segIdxAtSpeak) {
+        if (myGen !== ttsSpeakGeneration) return;
+        if (ttsOnStartFallbackTimer) {
+          clearTimeout(ttsOnStartFallbackTimer);
+          ttsOnStartFallbackTimer = null;
+        }
+        if (isTTSPlaying && !isTTSPaused && currentSegmentIndex === segIdxAtSpeak) {
           if (isTTSPrompterActive) {
             const nextSeg = ttsSegments[currentSegmentIndex + 1];
             if (!nextSeg || nextSeg.lineTarget !== seg.lineTarget) {
@@ -4358,19 +4593,27 @@
             }
           }
           currentSegmentIndex++;
-          speakNextSegment();
+          currentSegCharOffset = 0;
+          speakNextSegment(false);
         }
       };
 
       ttsUtterance.onerror = (e) => {
-        if (e.error !== "interrupted" && e.error !== "canceled") {
-          console.error("TTS 에러:", e);
+        if (myGen !== ttsSpeakGeneration) return;
+        if (ttsOnStartFallbackTimer) {
+          clearTimeout(ttsOnStartFallbackTimer);
+          ttsOnStartFallbackTimer = null;
         }
+        if (isTTSPaused || e.error === "interrupted" || e.error === "canceled") {
+          return;
+        }
+        console.error("TTS 에러:", e);
         clearTTSHighlight();
         isTTSPlaying = false;
         isTTSPaused = false;
+        currentSegCharOffset = 0;
         updateTTSButtonUI(false);
-        if (isTTSPrompterActive && e.error !== "interrupted" && e.error !== "canceled") {
+        if (isTTSPrompterActive) {
           clearTTSPrompterTimer();
           isTTSPrompterActive = false;
           isTTSPrompterPaused = false;
@@ -4380,14 +4623,27 @@
         }
       };
 
-      synth.speak(ttsUtterance);
+      try {
+        if (synth.paused) {
+          synth.resume();
+          synth.cancel();
+        }
+        synth.speak(ttsUtterance);
+      } catch (err) {
+        console.error("TTS speak 호출 오류:", err);
+      }
     }
 
     function stopTTS() {
+      ttsSpeakGeneration++;
+      clearTTSAuxiliaryTimers();
       isTTSPlaying = false;
       isTTSPaused = false;
+      pendingNextSlideAutoRead = false;
       ttsSegments = [];
       currentSegmentIndex = 0;
+      currentSegCharOffset = 0;
+      segLastBoundaryCharIndex = 0;
       clearTTSHighlight();
       if (isTTSPrompterActive) {
         clearTTSPrompterTimer();
@@ -4396,11 +4652,14 @@
         ttsPrompterCurrentLineTarget = null;
         ttsPrompterCharIndex = 0;
         ttsPrompterLineCharSpans = [];
+        ttsPrompterLineWeights = [];
         clearPrompterHighlight();
         updateTTSPrompterUI();
       }
       if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+        try {
+          window.speechSynthesis.cancel();
+        } catch (e) {}
       }
       updateTTSButtonUI(false);
     }
@@ -4740,16 +4999,18 @@
         localStorage.setItem("BOOK_ADMIN_PW", newPw);
       }
 
-      // 현재 TTS 또는 TTS프롬프터가 재생 중이라면 새 성우·음높이를 즉시 반영
+      // 현재 TTS 또는 TTS프롬프터가 재생 중이라면 새 성우·음높이를 현재 위치부터 즉시 반영
       if (isTTSPlaying && !isTTSPaused && "speechSynthesis" in window && ttsSegments.length > 0 && currentSegmentIndex < ttsSegments.length) {
+        captureCurrentSegmentProgress();
         if (isTTSPrompterActive) {
           clearTTSPrompterTimer();
           ttsLineStartTime = 0;
           ttsLinePausedAccumMs = 0;
           ttsBoundaryTargetIdx = -1;
         }
+        ttsSpeakGeneration++;
         window.speechSynthesis.cancel();
-        speakNextSegment();
+        speakNextSegment(true);
       }
 
       closeModal("apiSettingModal");
