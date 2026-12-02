@@ -839,6 +839,11 @@
     let ttsPrompterTimer = null;
     let ttsPrompterRate = 1.4;
     let ttsMeasuredMsPerUnit = 178; // 한국어 1음절 기준(rate=1.0) 초기 추정치(ms), 실제 발화 시간에 맞춰 자동 보정
+    const TTS_ESTIMATE_DEFAULT_MS = 178;
+    const TTS_ESTIMATE_CALIBRATION_TARGET = 4; // 초반 4줄 측정 후 예상 시간 기준값 고정
+    let ttsEstimateMsPerUnit = TTS_ESTIMATE_DEFAULT_MS;
+    let ttsEstimateSamples = [];
+    let isTtsEstimateLocked = false;
     let ttsLineStartTime = 0;
     let ttsLinePausedAccumMs = 0;
     let ttsLinePauseStart = 0;
@@ -1980,6 +1985,29 @@
       };
     }
 
+    function resetTtsTimeCalibration() {
+      ttsEstimateSamples = [];
+      isTtsEstimateLocked = false;
+      ttsEstimateMsPerUnit = TTS_ESTIMATE_DEFAULT_MS;
+      updateReadingTimeDisplay();
+    }
+
+    function recordTtsTimeCalibrationSample(measuredBase) {
+      if (isTtsEstimateLocked) return;
+      if (!isFinite(measuredBase) || measuredBase <= 50 || measuredBase >= 500) return;
+      const clamped = Math.max(115, Math.min(235, measuredBase));
+      ttsEstimateSamples.push(clamped);
+
+      if (ttsEstimateSamples.length >= TTS_ESTIMATE_CALIBRATION_TARGET) {
+        const avg = ttsEstimateSamples.reduce((a, b) => a + b, 0) / ttsEstimateSamples.length;
+        ttsEstimateMsPerUnit = Math.round(avg);
+        isTtsEstimateLocked = true;
+        updateReadingTimeDisplay();
+      } else {
+        updateReadingTimeDisplay();
+      }
+    }
+
     function estimateSlideDurationMs(metric, profile) {
       if (!metric) return 0;
       if (profile.mode === "prompter") {
@@ -1995,7 +2023,7 @@
         );
       }
       const rate = Math.max(0.5, profile.rate || 1.4);
-      const baseMsPerUnit = ttsMeasuredMsPerUnit || 178;
+      const baseMsPerUnit = ttsEstimateMsPerUnit || TTS_ESTIMATE_DEFAULT_MS;
       const speechMs = (metric.ttsUnits * baseMsPerUnit) / rate;
       const overheadMs = metric.ttsLines * 85 + (metric.ttsLines > 0 ? 420 : 0);
       return speechMs + overheadMs;
@@ -2074,7 +2102,13 @@
 
       timeElem.className = `font-bold px-1.5 py-0.5 rounded border truncate flex-shrink-0 ${badgeStyle}`;
       timeElem.innerHTML = `<i class="${iconClass} mr-0.5"></i><span class="hidden md:inline">남은 </span>${remStr} / ${totalStr}`;
-      timeElem.title = `[${profile.label}]\n• 현재 장 남은 시간: ${chapStr}\n• 전체 남은 시간: ${remStr}\n• 전체 도서 소요 시간: ${totalStr}`;
+      let calibNote = "";
+      if (profile.mode === "tts" || profile.mode === "tts_prompter") {
+        calibNote = isTtsEstimateLocked
+          ? " · 속도 보정 고정"
+          : ` · 속도 측정 중 (${ttsEstimateSamples.length}/${TTS_ESTIMATE_CALIBRATION_TARGET}줄)`;
+      }
+      timeElem.title = `[${profile.label}${calibNote}]\n• 현재 장 남은 시간: ${chapStr}\n• 전체 남은 시간: ${remStr}\n• 전체 도서 소요 시간: ${totalStr}`;
       timeElem.classList.remove("hidden");
     }
 
@@ -2927,6 +2961,7 @@
         if (isFinite(measuredBase) && measuredBase > 50 && measuredBase < 500) {
           const clamped = Math.max(115, Math.min(235, measuredBase));
           ttsMeasuredMsPerUnit = ttsMeasuredMsPerUnit * 0.55 + clamped * 0.45;
+          recordTtsTimeCalibrationSample(measuredBase);
         }
       }
       ttsLineStartTime = 0;
@@ -5006,6 +5041,17 @@
             if (!nextSeg || nextSeg.lineTarget !== seg.lineTarget) {
               finishTTSPrompterCurrentLine(true);
             }
+          } else if (!isTtsEstimateLocked && startOff === 0 && segSpeakStartTime > 0) {
+            let segUnits = 0;
+            for (const ch of Array.from(textToSpeak)) {
+              segUnits += getCharSpeechWeight(ch);
+            }
+            if (segUnits >= 4) {
+              const elapsedMs = performance.now() - segSpeakStartTime;
+              const speakingMs = Math.max(200, elapsedMs - 85);
+              const measuredBase = (speakingMs * rateToUse) / segUnits;
+              recordTtsTimeCalibrationSample(measuredBase);
+            }
           }
           currentSegmentIndex++;
           currentSegCharOffset = 0;
@@ -5400,8 +5446,13 @@
       const enSelect = document.getElementById("ttsEnglishVoiceSelect");
       const pitchInput = document.getElementById("ttsPitchInput");
 
+      const prevKoVoiceURI = selectedKoVoiceURI;
+      const prevEnVoiceURI = selectedEnVoiceURI;
       selectedKoVoiceURI = koSelect ? koSelect.value : "";
       selectedEnVoiceURI = enSelect ? enSelect.value : "";
+      if (prevKoVoiceURI !== selectedKoVoiceURI || prevEnVoiceURI !== selectedEnVoiceURI) {
+        resetTtsTimeCalibration();
+      }
       const parsedPitch = pitchInput ? parseFloat(pitchInput.value) : 1.0;
       ttsVoicePitch = (!isNaN(parsedPitch) && parsedPitch >= 0.5 && parsedPitch <= 2.0) ? parsedPitch : 1.0;
 
