@@ -1527,11 +1527,98 @@
       renderSlideViewer();
     }
 
+    function getLocalGuestProgress(bookTitle) {
+      if (!bookTitle) return [];
+      try {
+        const raw = localStorage.getItem(`LOCAL_PROGRESS_${selectedGenre}_${bookTitle}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
     function isNodeCompleted(nodeId) {
-      if (!CURRENT_USER_ID || !currentBookData.title) return false;
-      const userProg = cloudReadingProgress[CURRENT_USER_ID];
-      if (!userProg || !userProg[currentBookData.title]) return false;
-      return userProg[currentBookData.title].includes(nodeId);
+      if (!currentBookData.title) return false;
+      if (CURRENT_USER_ID) {
+        const userProg = cloudReadingProgress[CURRENT_USER_ID];
+        if (!userProg || !userProg[currentBookData.title]) return false;
+        return userProg[currentBookData.title].includes(nodeId);
+      }
+      return getLocalGuestProgress(currentBookData.title).includes(nodeId);
+    }
+
+    function getNextSlideNode(currentNode) {
+      if (!currentNode) return null;
+      const allNodes = getFlattenedSlideNodes();
+      const idx = allNodes.findIndex(n => n.id === currentNode.id);
+      if (idx !== -1 && idx < allNodes.length - 1) {
+        return allNodes[idx + 1];
+      }
+      return null;
+    }
+
+    function expandAncestorsForNode(targetId) {
+      if (!currentBookData.tree || !targetId) return;
+      function expand(nodes) {
+        for (let n of nodes) {
+          if (n.id === targetId) return true;
+          if (n.children && n.children.length > 0) {
+            if (expand(n.children)) {
+              n._collapsed = false;
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+      expand(currentBookData.tree);
+    }
+
+    function markNodeAsCompletedAuto(node) {
+      if (!node || !currentBookData.title) return;
+      const nodeId = node.id;
+      const nodeTitle = node.title;
+      if (isNodeCompleted(nodeId)) return;
+
+      if (CURRENT_USER_ID) {
+        if (!cloudReadingProgress[CURRENT_USER_ID]) cloudReadingProgress[CURRENT_USER_ID] = {};
+        if (!cloudReadingProgress[CURRENT_USER_ID][currentBookData.title]) cloudReadingProgress[CURRENT_USER_ID][currentBookData.title] = [];
+        if (!cloudReadingProgress[CURRENT_USER_ID][currentBookData.title].includes(nodeId)) {
+          cloudReadingProgress[CURRENT_USER_ID][currentBookData.title].push(nodeId);
+        }
+
+        const localKey = `CACHE_DATA_${selectedGenre}_${currentBookData.title}`;
+        const cached = localStorage.getItem(localKey);
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            parsed.readingProgress = cloudReadingProgress;
+            localStorage.setItem(localKey, JSON.stringify(parsed));
+          } catch (e) {}
+        }
+
+        fetch(getActiveApiUrl(), {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "toggle_node_progress",
+            userId: CURRENT_USER_ID,
+            bookTitle: currentBookData.title,
+            nodeId: nodeId,
+            nodeTitle: nodeTitle,
+            completed: true
+          })
+        }).catch(err => console.error("자동 완독 동기화 오류:", err));
+      } else {
+        try {
+          const guestList = getLocalGuestProgress(currentBookData.title);
+          if (!guestList.includes(nodeId)) {
+            guestList.push(nodeId);
+            localStorage.setItem(`LOCAL_PROGRESS_${selectedGenre}_${currentBookData.title}`, JSON.stringify(guestList));
+          }
+        } catch (e) {}
+      }
     }
 
     async function toggleCurrentNodeProgress() {
@@ -2234,7 +2321,16 @@
         if (hasNextSlideInNode) {
           navigateSlide(1);
         } else {
-          stopPrompter();
+          markNodeAsCompletedAuto(selectedLeafNode);
+          const nextNode = getNextSlideNode(selectedLeafNode);
+          if (nextNode) {
+            expandAncestorsForNode(nextNode.id);
+            navigateSlide(1);
+          } else {
+            renderTree(currentBookData.tree);
+            renderSlideViewer();
+            stopPrompter();
+          }
         }
       }
     }
@@ -4181,6 +4277,7 @@
     let segStartSpanIndex = 0;
     let ttsRateUsedForSeg = 1.25;
     let pendingNextSlideAutoRead = false;
+    let pendingNextSlideIncludeTitle = false;
     let slideAdvanceTimer = null;
     let ttsOnStartFallbackTimer = null;
 
@@ -4333,8 +4430,10 @@
       updateTTSButtonUI(true);
 
       if (pendingNextSlideAutoRead) {
+        const includeTitle = pendingNextSlideIncludeTitle;
         pendingNextSlideAutoRead = false;
-        startReadingCurrentSlide(false);
+        pendingNextSlideIncludeTitle = false;
+        startReadingCurrentSlide(includeTitle);
         return;
       }
 
@@ -4403,7 +4502,21 @@
           renderSlideViewer();
           startReadingCurrentSlide(false);
         } else {
-          stopTTS();
+          markNodeAsCompletedAuto(selectedLeafNode);
+          const nextNode = getNextSlideNode(selectedLeafNode);
+          if (nextNode) {
+            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
+            expandAncestorsForNode(nextNode.id);
+            selectedLeafNode = nextNode;
+            currentSlideIdx = 0;
+            renderTree(currentBookData.tree);
+            renderSlideViewer();
+            startReadingCurrentSlide(true);
+          } else {
+            renderTree(currentBookData.tree);
+            renderSlideViewer();
+            stopTTS();
+          }
         }
         return;
       }
@@ -4472,25 +4585,50 @@
           ttsPrompterCurrentLineTarget = null;
         }
 
-        if (
-          isTTSPlaying &&
-          selectedLeafNode &&
-          selectedLeafNode.slides &&
-          currentSlideIdx < selectedLeafNode.slides.length - 1
-        ) {
-          recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
-          currentSlideIdx++;
-          renderSlideViewer();
-          pendingNextSlideAutoRead = true;
+        if (isTTSPlaying && selectedLeafNode && selectedLeafNode.slides) {
+          if (currentSlideIdx < selectedLeafNode.slides.length - 1) {
+            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
+            currentSlideIdx++;
+            renderSlideViewer();
+            pendingNextSlideAutoRead = true;
+            pendingNextSlideIncludeTitle = false;
 
-          slideAdvanceTimer = setTimeout(() => {
-            slideAdvanceTimer = null;
-            if (isTTSPlaying && !isTTSPaused && pendingNextSlideAutoRead) {
-              pendingNextSlideAutoRead = false;
-              startReadingCurrentSlide(false);
-            }
-          }, 400);
-          return;
+            slideAdvanceTimer = setTimeout(() => {
+              slideAdvanceTimer = null;
+              if (isTTSPlaying && !isTTSPaused && pendingNextSlideAutoRead) {
+                pendingNextSlideAutoRead = false;
+                pendingNextSlideIncludeTitle = false;
+                startReadingCurrentSlide(false);
+              }
+            }, 400);
+            return;
+          }
+
+          markNodeAsCompletedAuto(selectedLeafNode);
+          const nextNode = getNextSlideNode(selectedLeafNode);
+          if (nextNode) {
+            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
+            expandAncestorsForNode(nextNode.id);
+            selectedLeafNode = nextNode;
+            currentSlideIdx = 0;
+            renderTree(currentBookData.tree);
+            renderSlideViewer();
+            pendingNextSlideAutoRead = true;
+            pendingNextSlideIncludeTitle = true;
+
+            slideAdvanceTimer = setTimeout(() => {
+              slideAdvanceTimer = null;
+              if (isTTSPlaying && !isTTSPaused && pendingNextSlideAutoRead) {
+                pendingNextSlideAutoRead = false;
+                pendingNextSlideIncludeTitle = false;
+                startReadingCurrentSlide(true);
+              }
+            }, 500);
+            return;
+          }
+
+          renderTree(currentBookData.tree);
+          renderSlideViewer();
         }
 
         stopTTS();
@@ -4640,6 +4778,7 @@
       isTTSPlaying = false;
       isTTSPaused = false;
       pendingNextSlideAutoRead = false;
+      pendingNextSlideIncludeTitle = false;
       ttsSegments = [];
       currentSegmentIndex = 0;
       currentSegCharOffset = 0;
