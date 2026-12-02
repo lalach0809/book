@@ -1558,6 +1558,32 @@
       return null;
     }
 
+    function getNodeChapterInfo(node) {
+      if (!node) return { part: "", chapter: "" };
+      const firstRow = node.slides && node.slides[0] && node.slides[0].rawRow;
+      if (firstRow) {
+        return {
+          part: (firstRow.part || "").trim(),
+          chapter: (firstRow.chapter || "").trim()
+        };
+      }
+      const ancestors = getNodeAncestors(node.id);
+      const path = [...ancestors, node];
+      const pNode = path.find(n => n.type === "편");
+      const cNode = path.find(n => n.type === "장");
+      return {
+        part: pNode ? pNode.title.trim() : "",
+        chapter: cNode ? cNode.title.trim() : ""
+      };
+    }
+
+    function isChapterChanged(currentNode, nextNode) {
+      if (!currentNode || !nextNode) return false;
+      const cur = getNodeChapterInfo(currentNode);
+      const nxt = getNodeChapterInfo(nextNode);
+      return cur.part !== nxt.part || cur.chapter !== nxt.chapter;
+    }
+
     function expandAncestorsForNode(targetId) {
       if (!currentBookData.tree || !targetId) return;
       function expand(nodes) {
@@ -2323,7 +2349,7 @@
         } else {
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
-          if (nextNode) {
+          if (nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
             expandAncestorsForNode(nextNode.id);
             navigateSlide(1);
           } else {
@@ -4504,7 +4530,7 @@
         } else {
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
-          if (nextNode) {
+          if (nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
             recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
@@ -4606,7 +4632,7 @@
 
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
-          if (nextNode) {
+          if (nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
             recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
