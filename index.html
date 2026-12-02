@@ -328,19 +328,19 @@
     <div id="mobileBackdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-stone-900/40 backdrop-blur-xs z-40 hidden lg:hidden transition-opacity"></div>
 
     <!-- 좌측 목차 트리 사이드바 -->
-    <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 w-[85vw] sm:w-[420px] md:w-[480px] lg:w-[500px] bg-[#faf8f5] border-r border-[#e2dcd0] flex flex-col z-50 lg:z-10 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex-shrink-0">
+    <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 w-[72vw] max-w-[270px] sm:w-[250px] md:w-[260px] lg:w-[260px] bg-[#faf8f5] border-r border-[#e2dcd0] flex flex-col z-50 lg:z-10 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex-shrink-0">
       
       <!-- 상단 컨트롤 영역 -->
-      <div class="p-3 border-b border-[#e2dcd0] bg-[#f4f1ea] space-y-2 flex-shrink-0">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-stone-800">
+      <div class="p-2.5 border-b border-[#e2dcd0] bg-[#f4f1ea] space-y-2 flex-shrink-0">
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1 text-[11px] font-bold text-stone-800 whitespace-nowrap">
             <i class="fa-solid fa-folder-tree text-emerald-700"></i>
             <span>도서 목차 구조</span>
           </div>
-          <div class="flex items-center gap-1 text-[11px]">
-            <button onclick="toggleAllNodes(false)" class="px-2 py-0.5 bg-white border border-stone-200 hover:bg-stone-100 text-stone-600 rounded font-medium shadow-2xs">전체 펼치기</button>
-            <button onclick="toggleAllNodes(true)" class="px-2 py-0.5 bg-white border border-stone-200 hover:bg-stone-100 text-stone-600 rounded font-medium shadow-2xs">전체 접기</button>
-            <button onclick="toggleMobileSidebar()" class="lg:hidden p-1 text-stone-400 hover:text-stone-700 ml-0.5">
+          <div class="flex items-center gap-1 text-[10px] flex-shrink-0">
+            <button onclick="toggleAllNodes(false)" class="px-1.5 py-0.5 bg-white border border-stone-200 hover:bg-stone-100 text-stone-600 rounded font-medium shadow-2xs whitespace-nowrap">전체 펼치기</button>
+            <button onclick="toggleAllNodes(true)" class="px-1.5 py-0.5 bg-white border border-stone-200 hover:bg-stone-100 text-stone-600 rounded font-medium shadow-2xs whitespace-nowrap">전체 접기</button>
+            <button onclick="toggleMobileSidebar()" class="lg:hidden p-0.5 text-stone-400 hover:text-stone-700 ml-0.5">
               <i class="fa-solid fa-xmark text-sm"></i>
             </button>
           </div>
@@ -1436,12 +1436,12 @@
       const isDone = isNodeCompleted(node.id);
 
       const row = document.createElement("div");
-      row.className = `group flex items-center justify-between px-2 py-1.5 rounded-lg text-[8.4px] transition cursor-pointer select-none ${
+      row.className = `group flex items-start justify-between px-1.5 py-1 rounded-lg text-[8.4px] transition cursor-pointer select-none ${
         isSelected 
           ? `${theme.bg} border ${theme.border} font-bold ${theme.text} shadow-xs` 
           : 'hover:bg-stone-200/50 text-stone-700 border border-transparent'
       }`;
-      row.style.paddingLeft = `${depth * 14 + 6}px`;
+      row.style.paddingLeft = `${depth * 10 + 6}px`;
 
       row.onclick = (e) => {
         if (hasSlides) {
@@ -1456,10 +1456,10 @@
       };
 
       const left = document.createElement("div");
-      left.className = "flex items-center gap-1.5 overflow-hidden flex-1 min-w-0 pr-1";
+      left.className = "flex items-start gap-1 flex-1 min-w-0 pr-1";
 
-      left.innerHTML += `<span class="px-1.5 py-0.2 rounded text-[6.3px] font-bold border flex-shrink-0 ${theme.badge}">${node.type}</span>`;
-      left.innerHTML += `<span class="break-keep leading-snug font-medium flex-1 truncate ${isDone ? 'text-stone-900 font-bold' : ''}">${escapeHtml(node.title)}</span>`;
+      left.innerHTML += `<span class="px-1 py-0.2 mt-[1px] rounded text-[6.3px] font-bold border flex-shrink-0 ${theme.badge}">${node.type}</span>`;
+      left.innerHTML += `<span class="whitespace-normal break-words break-keep leading-snug font-medium flex-1 min-w-0 ${isDone ? 'text-stone-900 font-bold' : ''}">${escapeHtml(node.title)}</span>`;
       row.appendChild(left);
 
       const right = document.createElement("div");
