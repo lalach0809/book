@@ -276,8 +276,11 @@
           <i class="fa-solid fa-user-pen mr-0.5 text-stone-400"></i>저자
         </span>
         <span class="text-stone-300">•</span>
-        <span id="readingProgressDisplay" class="text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 truncate" title="전체 슬라이드 대비 현재 열람 위치">
+        <span id="readingProgressDisplay" class="text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 flex-shrink-0" title="전체 슬라이드 대비 현재 열람 위치">
           <i class="fa-solid fa-book-open mr-0.5 text-emerald-600"></i>0% (0/0)
+        </span>
+        <span id="readingTimeDisplay" class="hidden text-blue-800 font-bold bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 truncate flex-shrink-0" title="현재 기능 및 속도 기준 예상 소요 시간">
+          <i class="fa-regular fa-clock mr-0.5 text-blue-600"></i>0분
         </span>
       </div>
 
@@ -925,6 +928,7 @@
       const totNum = document.getElementById("totalSlideNum");
       if (curNum) curNum.textContent = 0;
       if (totNum) totNum.textContent = 0;
+      cachedSlideMetrics = [];
       updateOverallProgress();
     }
 
@@ -1207,6 +1211,7 @@
       const totNum = document.getElementById("totalSlideNum");
       if (curNum) curNum.textContent = 0;
       if (totNum) totNum.textContent = 0;
+      cachedSlideMetrics = [];
       updateOverallProgress();
     }
 
@@ -1371,6 +1376,7 @@
         }
       }
 
+      computeBookReadingMetrics();
       renderTree(currentBookData.tree);
       updateOverallProgress();
 
@@ -1801,6 +1807,7 @@
       if (!currentBookData.tree) {
         if (displayElem) displayElem.innerHTML = `<i class="fa-solid fa-book-open mr-1 text-emerald-600"></i>0% (0/0)`;
         if (barElem) barElem.style.width = "0%";
+        updateReadingTimeDisplay();
         return;
       }
 
@@ -1829,6 +1836,246 @@
       if (barElem) {
         barElem.style.width = `${percent}%`;
       }
+      updateReadingTimeDisplay();
+    }
+
+    let cachedSlideMetrics = [];
+
+    function stripMarkdownForPrompterCount(rawLine) {
+      let t = (rawLine || "").trim();
+      t = t.replace(/^#{1,3}\s+/, "");
+      t = t.replace(/^[💡📌⚠️ℹ️🚨📝✅🔍🎯📖🌱🕊️]\s*/, "");
+      t = t.replace(/^>\s*/, "");
+      t = t.replace(/^\[[ x]\]\s+/, "");
+      t = t.replace(/^[•\-\*]\s*/, "");
+      t = t.replace(/^\d+\.\s+/, "");
+      t = t.replace(/\$\\rightarrow\$/g, "->");
+      t = t.replace(/\\rightarrow/g, "->");
+      t = t.replace(/[→➔➜]/g, "->");
+      t = t.replace(/\*\*(.*?)\*\*/g, "$1");
+      t = t.replace(/\*(.*?)\*/g, "$1");
+      t = t.replace(/~~(.*?)~~/g, "$1");
+      t = t.replace(/==(.*?)==/g, "$1");
+      t = t.replace(/`([^`]+)`/g, "$1");
+      return t.trim();
+    }
+
+    function computeBookReadingMetrics() {
+      cachedSlideMetrics = [];
+      if (!currentBookData.tree) return;
+
+      const slideNodes = getFlattenedSlideNodes();
+      slideNodes.forEach(node => {
+        const slides = Array.isArray(node.slides) ? node.slides : [];
+        const chapInfo = getNodeChapterInfo(node);
+        const chapterKey = `${chapInfo.part}|||${chapInfo.chapter}`;
+
+        slides.forEach((cur, sIdx) => {
+          let prompterNormal = 0;
+          let prompterSpace = 0;
+          let prompterPunct = 0;
+          let prompterLines = 0;
+
+          let ttsUnits = 0;
+          let ttsLines = 0;
+
+          const countPrompterLine = (text) => {
+            if (!text) return;
+            prompterLines++;
+            for (const ch of Array.from(text)) {
+              if (/\s/.test(ch)) prompterSpace++;
+              else if (/[.,!?;:]/.test(ch)) prompterPunct++;
+              else prompterNormal++;
+            }
+          };
+
+          const countTTSLine = (rawText) => {
+            const cleaned = cleanTextForSpeech(rawText);
+            if (!cleaned) return;
+            ttsLines++;
+            for (const ch of Array.from(cleaned)) {
+              ttsUnits += getCharSpeechWeight(ch);
+            }
+          };
+
+          const hasCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== node.title.trim();
+          if (hasCustomTitle) {
+            countPrompterLine(cur.title.trim());
+          }
+
+          const rawTTSTitle = (sIdx === 0) ? (cur.title || node.title || "") : (cur.title || "");
+          if (rawTTSTitle && rawTTSTitle.trim()) {
+            countTTSLine(rawTTSTitle);
+          }
+
+          const bodyLines = (cur.body || "").split('\n');
+          let inCodeBlock = false;
+          bodyLines.forEach(rawLine => {
+            const trimmed = rawLine.trim();
+            if (trimmed.startsWith("```")) {
+              inCodeBlock = !inCodeBlock;
+              return;
+            }
+            if (inCodeBlock || !trimmed || /^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
+              return;
+            }
+            const plainForPrompter = stripMarkdownForPrompterCount(trimmed);
+            if (plainForPrompter) {
+              countPrompterLine(plainForPrompter);
+            }
+            countTTSLine(trimmed);
+          });
+
+          cachedSlideMetrics.push({
+            nodeId: node.id,
+            slideIdx: sIdx,
+            chapterKey,
+            prompterNormal,
+            prompterSpace,
+            prompterPunct,
+            prompterLines,
+            ttsUnits,
+            ttsLines
+          });
+        });
+      });
+    }
+
+    function getActiveReadingTimingProfile() {
+      const speedSelect = document.getElementById("prompterSpeedSelect");
+      const selectedMs = speedSelect ? (parseInt(speedSelect.value, 10) || 80) : (prompterStepMs || 80);
+      const selectedRate = getTTSRateForPrompterSpeed(selectedMs);
+      const speedNameMap = { 115: "느림", 80: "보통", 60: "빠름", 45: "매우빠름" };
+      const speedName = speedNameMap[selectedMs] || "보통";
+
+      if (isPrompterActive) {
+        return {
+          mode: "prompter",
+          stepMs: selectedMs,
+          rate: selectedRate,
+          label: `프롬프터 ${speedName}`
+        };
+      }
+      if (isTTSPrompterActive) {
+        return {
+          mode: "tts_prompter",
+          stepMs: selectedMs,
+          rate: selectedRate,
+          label: `TTS프롬프터 ${speedName}(${selectedRate.toFixed(1)}x)`
+        };
+      }
+      if (isTTSPlaying || isTTSPaused) {
+        return {
+          mode: "tts",
+          stepMs: selectedMs,
+          rate: 1.25,
+          label: "TTS 읽기(1.25x)"
+        };
+      }
+      return {
+        mode: "default",
+        stepMs: selectedMs,
+        rate: selectedRate,
+        label: `기본 기준 ${speedName}(${selectedRate.toFixed(1)}x)`
+      };
+    }
+
+    function estimateSlideDurationMs(metric, profile) {
+      if (!metric) return 0;
+      if (profile.mode === "prompter") {
+        const stepMs = profile.stepMs || 80;
+        const spaceDelay = Math.max(20, Math.round(stepMs * 0.45));
+        const punctDelay = Math.round(stepMs * 2.2);
+        const lineOverhead = 120 + Math.max(180, Math.round(stepMs * 2.6));
+        return (
+          metric.prompterNormal * stepMs +
+          metric.prompterSpace * spaceDelay +
+          metric.prompterPunct * punctDelay +
+          metric.prompterLines * lineOverhead
+        );
+      }
+      const rate = Math.max(0.5, profile.rate || 1.4);
+      const baseMsPerUnit = ttsMeasuredMsPerUnit || 178;
+      const speechMs = (metric.ttsUnits * baseMsPerUnit) / rate;
+      const overheadMs = metric.ttsLines * 85 + (metric.ttsLines > 0 ? 420 : 0);
+      return speechMs + overheadMs;
+    }
+
+    function formatDurationKorean(ms) {
+      const totalSec = Math.max(0, Math.round(ms / 1000));
+      if (totalSec === 0) return "0분";
+      if (totalSec < 60) {
+        return `${totalSec}초`;
+      }
+      const totalMin = Math.round(totalSec / 60);
+      const hours = Math.floor(totalMin / 60);
+      const mins = totalMin % 60;
+      if (hours > 0) {
+        if (mins === 0) return `${hours}시간`;
+        return `${hours}시간 ${mins}분`;
+      }
+      return `${mins}분`;
+    }
+
+    function updateReadingTimeDisplay() {
+      const timeElem = document.getElementById("readingTimeDisplay");
+      if (!timeElem) return;
+
+      if (!currentBookData.tree || cachedSlideMetrics.length === 0) {
+        timeElem.classList.add("hidden");
+        return;
+      }
+
+      const profile = getActiveReadingTimingProfile();
+      let totalMs = 0;
+      let remainingMs = 0;
+      let chapterRemainingMs = 0;
+
+      const curNodeId = selectedLeafNode ? selectedLeafNode.id : null;
+      const curChapInfo = selectedLeafNode ? getNodeChapterInfo(selectedLeafNode) : { part: "", chapter: "" };
+      const curChapterKey = `${curChapInfo.part}|||${curChapInfo.chapter}`;
+
+      let reachedCurrent = !curNodeId;
+
+      for (const m of cachedSlideMetrics) {
+        const dur = estimateSlideDurationMs(m, profile);
+        totalMs += dur;
+
+        if (!reachedCurrent && m.nodeId === curNodeId && m.slideIdx === currentSlideIdx) {
+          reachedCurrent = true;
+        }
+        if (reachedCurrent) {
+          remainingMs += dur;
+          if (curNodeId && m.chapterKey === curChapterKey) {
+            chapterRemainingMs += dur;
+          }
+        }
+      }
+
+      const totalStr = formatDurationKorean(totalMs);
+      const remStr = formatDurationKorean(remainingMs);
+      const chapStr = formatDurationKorean(chapterRemainingMs);
+
+      let badgeStyle = "text-blue-800 bg-blue-50 border-blue-200";
+      let iconClass = "fa-regular fa-clock text-blue-600";
+      if (profile.mode === "prompter") {
+        badgeStyle = "text-indigo-800 bg-indigo-50 border-indigo-200";
+        iconClass = "fa-solid fa-align-left text-indigo-600";
+      } else if (profile.mode === "tts_prompter") {
+        badgeStyle = "text-blue-800 bg-blue-50 border-blue-200";
+        iconClass = "fa-solid fa-podcast text-blue-600";
+      } else if (profile.mode === "tts") {
+        badgeStyle = "text-emerald-800 bg-emerald-50 border-emerald-200";
+        iconClass = "fa-solid fa-volume-high text-emerald-600";
+      } else {
+        badgeStyle = "text-stone-700 bg-stone-100 border-stone-200";
+        iconClass = "fa-regular fa-clock text-stone-500";
+      }
+
+      timeElem.className = `font-bold px-1.5 py-0.5 rounded border truncate flex-shrink-0 ${badgeStyle}`;
+      timeElem.innerHTML = `<i class="${iconClass} mr-0.5"></i><span class="hidden md:inline">남은 </span>${remStr} / ${totalStr}`;
+      timeElem.title = `[${profile.label}]\n• 현재 장 남은 시간: ${chapStr}\n• 전체 남은 시간: ${remStr}\n• 전체 도서 소요 시간: ${totalStr}`;
+      timeElem.classList.remove("hidden");
     }
 
     function renderSlideViewer() {
@@ -2300,6 +2547,7 @@
         prompterStepMs = parsed;
       }
       ttsPrompterRate = getTTSRateForPrompterSpeed(prompterStepMs);
+      updateReadingTimeDisplay();
 
       if (isPrompterActive && !isPrompterPaused) {
         startPrompterTimer();
@@ -2406,6 +2654,7 @@
           if (card) card.classList.remove("prompter-mode-active");
         }
       }
+      updateReadingTimeDisplay();
     }
 
     // ==========================================
@@ -2448,6 +2697,7 @@
           if (card) card.classList.remove("prompter-mode-active");
         }
       }
+      updateReadingTimeDisplay();
     }
 
     function getCharSpeechWeight(ch) {
@@ -3073,6 +3323,7 @@
             readingProgress: cloudReadingProgress
           }));
 
+          computeBookReadingMetrics();
           cancelInlineEdit();
           renderSlideViewer();
           alert("수정 내용이 해당 도서 시트에 저장되었습니다.");
@@ -4848,6 +5099,7 @@
         if (text) text.textContent = "읽기";
         btn.title = "본문 듣기";
       }
+      updateReadingTimeDisplay();
     }
 
     function renderNotionFormattedText(raw) {
