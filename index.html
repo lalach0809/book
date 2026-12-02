@@ -1436,7 +1436,7 @@
       const isDone = isNodeCompleted(node.id);
 
       const row = document.createElement("div");
-      row.className = `group flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition cursor-pointer select-none ${
+      row.className = `group flex items-center justify-between px-2 py-1.5 rounded-lg text-[8.4px] transition cursor-pointer select-none ${
         isSelected 
           ? `${theme.bg} border ${theme.border} font-bold ${theme.text} shadow-xs` 
           : 'hover:bg-stone-200/50 text-stone-700 border border-transparent'
@@ -1458,7 +1458,7 @@
       const left = document.createElement("div");
       left.className = "flex items-center gap-1.5 overflow-hidden flex-1 min-w-0 pr-1";
 
-      left.innerHTML += `<span class="px-1.5 py-0.2 rounded text-[9px] font-bold border flex-shrink-0 ${theme.badge}">${node.type}</span>`;
+      left.innerHTML += `<span class="px-1.5 py-0.2 rounded text-[6.3px] font-bold border flex-shrink-0 ${theme.badge}">${node.type}</span>`;
       left.innerHTML += `<span class="break-keep leading-snug font-medium flex-1 truncate ${isDone ? 'text-stone-900 font-bold' : ''}">${escapeHtml(node.title)}</span>`;
       row.appendChild(left);
 
@@ -1468,13 +1468,13 @@
       if (isDone) {
         right.innerHTML += `
           <span class="inline-flex items-center justify-center text-emerald-700 px-0.5" title="완독 완료">
-            <i class="fa-solid fa-check text-[11px]"></i>
+            <i class="fa-solid fa-check text-[7.7px]"></i>
           </span>
         `;
       }
 
       if (hasSlides) {
-        right.innerHTML += `<span class="text-[9px] font-semibold ${theme.text} ${theme.bg} border ${theme.border} px-1.5 py-0.2 rounded-full" title="등록된 슬라이드 수"><i class="fa-regular fa-clone mr-0.5"></i>${node.slides.length}</span>`;
+        right.innerHTML += `<span class="text-[6.3px] font-semibold ${theme.text} ${theme.bg} border ${theme.border} px-1.5 py-0.2 rounded-full" title="등록된 슬라이드 수"><i class="fa-regular fa-clone mr-0.5"></i>${node.slides.length}</span>`;
       }
 
       if (hasChildren) {
@@ -1484,7 +1484,7 @@
           node._collapsed ? 'text-stone-400' : 'text-stone-600'
         }`;
         toggleBtn.title = node._collapsed ? "이 항목 하위 펼치기" : "이 항목 하위 접기";
-        toggleBtn.innerHTML = `<i class="fa-solid fa-chevron-${node._collapsed ? 'right' : 'down'} text-[10px]"></i>`;
+        toggleBtn.innerHTML = `<i class="fa-solid fa-chevron-${node._collapsed ? 'right' : 'down'} text-[7px]"></i>`;
         
         toggleBtn.onclick = (e) => {
           e.stopPropagation();
