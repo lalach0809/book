@@ -790,6 +790,7 @@
       "총류": "https://script.google.com/macros/s/AKfycbzKGn2zNpYVUdA3tySgD-SVKbZqBHO1fx-9Lljli0rx0oSrsP-h04nmawRA80fmckeC/exec",
       "한국문학": "https://script.google.com/macros/s/AKfycbw9p1OmipoctyP1tZJ4dOuDJUCFzyVgljfrE2z9Zw5m7l0oXjo-TkenJqiF78FOjihD/exec"
     };
+    const SLIDE_CHUNK_SIZE = 10;
     const BOOK_GENRES = [
       "종교", "철학", "사회과학", "자연과학", "기술과학", 
       "예술", "언어", "한국문학", "외국문학", "역사", "총류"
@@ -1331,6 +1332,40 @@
         mainTree.push(pNode);
       }
 
+      function splitLargeSlideNodes(nodes) {
+        if (!Array.isArray(nodes)) return;
+        nodes.forEach(node => {
+          if (node.children && node.children.length > 0) {
+            splitLargeSlideNodes(node.children);
+          }
+          if (node.slides && node.slides.length > SLIDE_CHUNK_SIZE) {
+            const totalCount = node.slides.length;
+            const chunkNodes = [];
+            for (let i = 0; i < totalCount; i += SLIDE_CHUNK_SIZE) {
+              const startNum = i + 1;
+              const endNum = Math.min(i + SLIDE_CHUNK_SIZE, totalCount);
+              const chunkIdx = Math.floor(i / SLIDE_CHUNK_SIZE) + 1;
+              chunkNodes.push({
+                id: `${node.id}__chunk_${chunkIdx}`,
+                parentOriginalId: node.id,
+                originalTitle: node.title,
+                isSlideChunk: true,
+                chunkIndex: chunkIdx,
+                chunkStart: startNum,
+                chunkEnd: endNum,
+                type: "구간",
+                title: `${node.title} (${startNum}~${endNum})`,
+                slides: node.slides.slice(i, i + SLIDE_CHUNK_SIZE),
+                children: []
+              });
+            }
+            node.slides = [];
+            node.children = [...chunkNodes, ...(node.children || [])];
+          }
+        });
+      }
+
+      splitLargeSlideNodes(mainTree);
       currentBookData.tree = mainTree;
 
       let targetNode = null;
@@ -1359,12 +1394,35 @@
         }
 
         targetNode = findTarget(currentBookData.tree);
+        const orderNum = Number(targetLocation.slideOrder) || 1;
 
-        if (targetNode && targetNode.slides && targetNode.slides.length > 0) {
-          const orderNum = Number(targetLocation.slideOrder) || 1;
+        if (targetNode && (!targetNode.slides || targetNode.slides.length === 0) && targetNode.children && targetNode.children.length > 0) {
+          const chunkChildren = targetNode.children.filter(ch => ch.isSlideChunk && ch.parentOriginalId === expectedId);
+          if (chunkChildren.length > 0) {
+            let matchedChunk = null;
+            let matchedIdx = -1;
+            for (const ch of chunkChildren) {
+              const idx = (ch.slides || []).findIndex(s => s.order === orderNum);
+              if (idx !== -1) {
+                matchedChunk = ch;
+                matchedIdx = idx;
+                break;
+              }
+            }
+            if (matchedChunk) {
+              targetNode = matchedChunk;
+              targetSlideIndex = matchedIdx;
+            } else {
+              targetNode = chunkChildren[chunkChildren.length - 1];
+              targetSlideIndex = Math.max(0, (targetNode.slides ? targetNode.slides.length - 1 : 0));
+            }
+          }
+        } else if (targetNode && targetNode.slides && targetNode.slides.length > 0) {
           const sIdx = targetNode.slides.findIndex(s => s.order === orderNum);
           targetSlideIndex = sIdx !== -1 ? sIdx : targetNode.slides.length - 1;
+        }
 
+        if (targetNode && targetNode.slides && targetNode.slides.length > 0) {
           function expandAncestors(nodes, targetId) {
             for (let n of nodes) {
               if (n.id === targetId) return true;
@@ -1417,6 +1475,8 @@
           return { text: "text-teal-800", bg: "bg-teal-50", border: "border-teal-200", badge: "bg-teal-100 text-teal-800 border-teal-200", icon: "fa-file-lines", iconBg: "bg-teal-100 text-teal-700", dotColor: "bg-teal-600" };
         case "관":
           return { text: "text-amber-800", bg: "bg-amber-50", border: "border-amber-200", badge: "bg-amber-100 text-amber-800 border-amber-200", icon: "fa-layer-group", iconBg: "bg-amber-100 text-amber-700", dotColor: "bg-amber-600" };
+        case "구간":
+          return { text: "text-emerald-800", bg: "bg-emerald-50", border: "border-emerald-200", badge: "bg-emerald-100 text-emerald-800 border-emerald-200", icon: "fa-list-ol", iconBg: "bg-emerald-100 text-emerald-700", dotColor: "bg-emerald-600" };
         default:
           return { text: "text-indigo-800", bg: "bg-indigo-50", border: "border-indigo-200", badge: "bg-indigo-100 text-indigo-800 border-indigo-200", icon: "fa-feather", iconBg: "bg-indigo-100 text-indigo-700", dotColor: "bg-indigo-600" };
       }
@@ -1903,7 +1963,7 @@
             }
           };
 
-          const hasCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== node.title.trim();
+          const hasCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== node.title.trim() && cur.title.trim() !== (node.originalTitle || "").trim();
           if (hasCustomTitle) {
             countPrompterLine(cur.title.trim());
           }
@@ -2208,7 +2268,7 @@
       const slideTitle = document.getElementById("slideTitle");
       const tagBadge = document.getElementById("slideTagBadge");
 
-      const hasCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== node.title.trim();
+      const hasCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== node.title.trim() && cur.title.trim() !== (node.originalTitle || "").trim();
 
       if (hasCustomTitle) {
         if (sHeader) sHeader.classList.remove("hidden");
@@ -4114,9 +4174,27 @@
         return null;
       }
 
-      const targetNode = findNode(currentBookData.tree, userBm.nodeId);
+      let targetNode = findNode(currentBookData.tree, userBm.nodeId);
+      let targetSlideIdx = userBm.slideIdx || 0;
+
+      if (!targetNode && typeof userBm.nodeId === "string" && userBm.nodeId.includes("__chunk_")) {
+        const baseId = userBm.nodeId.split("__chunk_")[0];
+        targetNode = findNode(currentBookData.tree, baseId);
+      }
+
+      if (targetNode && (!targetNode.slides || targetNode.slides.length === 0) && targetNode.children && targetNode.children.length > 0) {
+        const chunkChildren = targetNode.children.filter(ch => ch.isSlideChunk && ch.parentOriginalId === targetNode.id);
+        if (chunkChildren.length > 0) {
+          const chunkIdx = Math.min(Math.floor(targetSlideIdx / SLIDE_CHUNK_SIZE), chunkChildren.length - 1);
+          const localIdx = targetSlideIdx % SLIDE_CHUNK_SIZE;
+          targetNode = chunkChildren[chunkIdx];
+          targetSlideIdx = Math.min(localIdx, Math.max(0, (targetNode.slides ? targetNode.slides.length - 1 : 0)));
+        }
+      }
+
       if (targetNode) {
-        selectNode(targetNode, userBm.slideIdx || 0, true);
+        expandAncestorsForNode(targetNode.id);
+        selectNode(targetNode, targetSlideIdx, true);
       } else {
         alert("책갈피가 지정된 항목을 찾을 수 없습니다.");
       }
@@ -4767,7 +4845,7 @@
       const cur = selectedLeafNode.slides[currentSlideIdx];
       const segments = [];
 
-      const hasVisibleCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== selectedLeafNode.title.trim();
+      const hasVisibleCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== selectedLeafNode.title.trim() && cur.title.trim() !== (selectedLeafNode.originalTitle || "").trim();
       const rawTitle = includeNodeTitle ? (cur.title || selectedLeafNode.title || "") : (cur.title || "");
       const titleToRead = cleanTextForSpeech(rawTitle);
 
