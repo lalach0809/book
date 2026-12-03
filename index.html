@@ -2691,7 +2691,7 @@
         } else {
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
-          if (nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
+          if (!selectedLeafNode.isSlideChunk && nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
             expandAncestorsForNode(nextNode.id);
             navigateSlide(1);
           } else {
@@ -4894,7 +4894,7 @@
         } else {
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
-          if (nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
+          if (!selectedLeafNode.isSlideChunk && nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
             recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
@@ -4996,7 +4996,7 @@
 
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
-          if (nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
+          if (!selectedLeafNode.isSlideChunk && nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
             recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
