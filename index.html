@@ -2378,6 +2378,7 @@
       if (contentElem) {
         contentElem.innerHTML = renderNotionFormattedText(cur.body || "") + completeButtonHtml + "<div class='h-4'></div>";
         contentElem.scrollTop = 0;
+        lastScrolledPrimaryAnchor = null;
       }
 
       const allNodes = getFlattenedSlideNodes();
@@ -2480,6 +2481,116 @@
     }
 
     // ==========================================
+    // 1차 글머리 기호 단위 스크롤 제어 (한 줄씩 밀림 방지)
+    // ==========================================
+    let lastScrolledPrimaryAnchor = null;
+
+    function scrollSlideElementByPrimaryBullet(el, isManualScroll = false) {
+      if (!el) return;
+      const container = document.getElementById("slideContent");
+      if (!container) return;
+
+      // 타이틀 등 스크롤 영역 외부 요소는 무시
+      if (!container.contains(el)) return;
+
+      // 해당 줄이 속한 1차 글머리 기호 그룹(.primary-bullet-group) 또는 최상위 블록을 찾음
+      const targetAnchor = el.closest('[data-scroll-anchor="true"]') || el;
+
+      // 수동 스크롤이 아닌 자동 진행(TTS / 프롬프터) 중에는 같은 1차 글머리 블록 내 하위 줄 이동 시 스크롤을 고정
+      if (!isManualScroll && lastScrolledPrimaryAnchor === targetAnchor) {
+        return;
+      }
+
+      const containerRect = container.getBoundingClientRect();
+      const anchorRect = targetAnchor.getBoundingClientRect();
+      const currentScrollTop = container.scrollTop;
+
+      const anchorTopInScroll = (anchorRect.top - containerRect.top) + currentScrollTop;
+      const anchorBottomInScroll = anchorTopInScroll + anchorRect.height;
+      const visibleTop = currentScrollTop;
+      const visibleBottom = currentScrollTop + container.clientHeight;
+
+      // 수동 이동이거나, 해당 1차 글머리 블록의 상단/하단이 현재 화면 영역을 벗어난 경우에만 블록 단위로 스크롤
+      const isOutOfView = (anchorTopInScroll < visibleTop + 4) || (anchorBottomInScroll > visibleBottom - 8);
+      if (isManualScroll || isOutOfView) {
+        lastScrolledPrimaryAnchor = targetAnchor;
+        const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        // 선택한 1차 글머리 기호의 시작 부분이 상단 여백(12px) 위치에 오도록 한 번에 올림
+        const desiredTop = Math.max(0, Math.min(maxScrollTop, anchorTopInScroll - 12));
+        container.scrollTo({
+          top: desiredTop,
+          behavior: "smooth"
+        });
+      }
+    }
+
+    function stepSlideByPrimaryBullet(direction) {
+      const container = document.getElementById("slideContent");
+      if (!container) return false;
+
+      const anchors = Array.from(container.querySelectorAll('[data-scroll-anchor="true"]'));
+      if (anchors.length === 0) return false;
+
+      const containerRect = container.getBoundingClientRect();
+      const currentScrollTop = container.scrollTop;
+      const anchorOffsets = anchors.map(a => Math.max(0, (a.getBoundingClientRect().top - containerRect.top) + currentScrollTop - 12));
+
+      // 현재 뷰포트 최상단에 가장 가까운 1차 글머리 인덱스 탐색
+      let currentIdx = 0;
+      for (let i = 0; i < anchorOffsets.length; i++) {
+        if (anchorOffsets[i] <= currentScrollTop + 18) {
+          currentIdx = i;
+        } else {
+          break;
+        }
+      }
+
+      if (direction > 0) {
+        const atBottom = (currentScrollTop + container.clientHeight) >= (container.scrollHeight - 6);
+        if (atBottom || currentIdx >= anchors.length - 1) {
+          return false; // 마지막 1차 글머리까지 도달했으면 다음 슬라이드로 넘어가도록 false 반환
+        }
+        const nextAnchor = anchors[currentIdx + 1];
+        lastScrolledPrimaryAnchor = null;
+        scrollSlideElementByPrimaryBullet(nextAnchor, true);
+        return true;
+      } else if (direction < 0) {
+        if (currentScrollTop <= 6) {
+          return false; // 이미 맨 위면 이전 슬라이드로 이동하도록 false 반환
+        }
+        // 현재 1차 글머리의 중간쯤 내려와 있었다면 해당 1차 글머리의 맨 위로, 이미 맨 위였다면 이전 1차 글머리로 이동
+        const targetIdx = (currentScrollTop - anchorOffsets[currentIdx] > 20)
+          ? currentIdx
+          : Math.max(0, currentIdx - 1);
+        const prevAnchor = anchors[targetIdx];
+        lastScrolledPrimaryAnchor = null;
+        scrollSlideElementByPrimaryBullet(prevAnchor, true);
+        return true;
+      }
+      return false;
+    }
+
+    function setupPrimaryBulletWheelScroll() {
+      const container = document.getElementById("slideContent");
+      if (!container) return;
+
+      let wheelLock = false;
+      container.addEventListener("wheel", (e) => {
+        if (isInlineEditing) return;
+        if (container.scrollHeight <= container.clientHeight + 4) return;
+        if (Math.abs(e.deltaY) < 8) return;
+
+        e.preventDefault();
+        if (wheelLock) return;
+        wheelLock = true;
+        setTimeout(() => { wheelLock = false; }, 220);
+
+        const dir = e.deltaY > 0 ? 1 : -1;
+        stepSlideByPrimaryBullet(dir);
+      }, { passive: false });
+    }
+
+    // ==========================================
     // 자동 글자 단위 프롬프터(Teleprompter) 기능
     // ==========================================
     function getPrompterLineElements() {
@@ -2577,7 +2688,7 @@
         if (idx === prompterLineIndex) {
           el.classList.add("prompter-active-line");
           prompterLineCharSpans = wrapLineCharacters(el);
-          el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          scrollSlideElementByPrimaryBullet(el, false);
         } else {
           el.classList.remove("prompter-active-line");
           unwrapLineCharacters(el);
@@ -2989,7 +3100,7 @@
         el.classList.add("prompter-active-line");
         ttsPrompterLineCharSpans = wrapLineCharacters(el);
         ttsPrompterLineWeights = computeLineCharWeights(ttsPrompterLineCharSpans);
-        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        scrollSlideElementByPrimaryBullet(el, false);
 
         if (isResume && currentSegCharOffset > 0) {
           const range = getSegmentSpanRangeOnLine(segIndex);
@@ -4753,7 +4864,7 @@
 
       if (el) {
         el.classList.add('tts-active-line');
-        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        scrollSlideElementByPrimaryBullet(el, false);
       }
     }
 
@@ -5316,6 +5427,14 @@
       let html = "";
       let inCodeBlock = false;
       let codeBuffer = "";
+      let inPrimaryBulletGroup = false;
+
+      const closePrimaryGroup = () => {
+        if (inPrimaryBulletGroup) {
+          html += `</div>`;
+          inPrimaryBulletGroup = false;
+        }
+      };
 
       const bulletStyles = [
         { icon: '<i class="fa-solid fa-circle text-[5.5px] text-emerald-700"></i>', color: "text-stone-900 font-medium" },
@@ -5326,12 +5445,13 @@
 
       lines.forEach((line, lineIdx) => {
         if (line.trim().startsWith("```")) {
+          closePrimaryGroup();
           if (!inCodeBlock) {
             inCodeBlock = true;
             codeBuffer = "";
           } else {
             inCodeBlock = false;
-            html += `<pre class="notion-code"><code>${escapeHtml(codeBuffer)}</code></pre>`;
+            html += `<pre data-scroll-anchor="true" class="notion-code"><code>${escapeHtml(codeBuffer)}</code></pre>`;
           }
           return;
         }
@@ -5358,26 +5478,31 @@
         const trimmed = line.trim();
 
         if (/^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
+          closePrimaryGroup();
           html += `<hr class="notion-hr" />`;
           return;
         }
 
         if (trimmed.startsWith("### ")) {
-          html += `<h4 data-tts-line="${lineIdx}" class="tts-line-block px-1 notion-h3" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(4).trim())}</h4>`;
+          closePrimaryGroup();
+          html += `<h4 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(4).trim())}</h4>`;
           return;
         }
         if (trimmed.startsWith("## ")) {
-          html += `<h3 data-tts-line="${lineIdx}" class="tts-line-block px-1 notion-h2" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(3).trim())}</h3>`;
+          closePrimaryGroup();
+          html += `<h3 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(3).trim())}</h3>`;
           return;
         }
         if (trimmed.startsWith("# ")) {
-          html += `<h2 data-tts-line="${lineIdx}" class="tts-line-block px-1 notion-h1" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(2).trim())}</h2>`;
+          closePrimaryGroup();
+          html += `<h2 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(2).trim())}</h2>`;
           return;
         }
 
         const calloutMatch = trimmed.match(/^([💡📌⚠️ℹ️🚨📝✅🔍🎯📖🌱🕊️])\s*(.*)/);
         if (calloutMatch) {
-          html += `<div data-tts-line="${lineIdx}" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${indentPaddingPx}px">
+          closePrimaryGroup();
+          html += `<div data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${indentPaddingPx}px">
             <span class="text-base flex-shrink-0">${calloutMatch[1]}</span>
             <div class="flex-1 font-normal text-stone-800">${parseInline(calloutMatch[2])}</div>
           </div>`;
@@ -5385,14 +5510,16 @@
         }
 
         if (trimmed.startsWith(">")) {
-          html += `<blockquote data-tts-line="${lineIdx}" class="tts-line-block notion-quote" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(1).trim())}</blockquote>`;
+          closePrimaryGroup();
+          html += `<blockquote data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(1).trim())}</blockquote>`;
           return;
         }
 
         if (trimmed.startsWith("[ ] ") || trimmed.startsWith("[x] ")) {
+          if (indentLevel === 0) closePrimaryGroup();
           const isChecked = trimmed.startsWith("[x] ");
           const text = trimmed.substring(4);
-          html += `<div data-tts-line="${lineIdx}" class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${indentPaddingPx}px">
+          html += `<div data-tts-line="${lineIdx}" ${indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${indentPaddingPx}px">
             <input type="checkbox" ${isChecked ? 'checked' : ''} disabled class="w-3.5 h-3.5 rounded text-emerald-700">
             <span class="${isChecked ? 'line-through text-stone-400' : 'text-stone-800'}">${parseInline(text)}</span>
           </div>`;
@@ -5402,6 +5529,12 @@
         if (trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
           const content = trimmed.replace(/^[•\-\*]\s*/, "");
           const style = bulletStyles[Math.min(indentLevel, bulletStyles.length - 1)];
+
+          if (indentLevel === 0) {
+            closePrimaryGroup();
+            html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">`;
+            inPrimaryBulletGroup = true;
+          }
 
           html += `<div data-tts-line="${lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${indentPaddingPx}px">
             <span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">
@@ -5414,6 +5547,11 @@
 
         const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
         if (numMatch) {
+          if (indentLevel === 0) {
+            closePrimaryGroup();
+            html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">`;
+            inPrimaryBulletGroup = true;
+          }
           const numBadgeColor = indentLevel === 0 ? "bg-[#efe9dc] text-stone-800 font-bold" : "bg-[#f4efe6] text-stone-600 text-[10px]";
           html += `<div data-tts-line="${lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${indentPaddingPx}px">
             <span class="flex-shrink-0 ${numBadgeColor} px-1.5 py-0.2 rounded border border-[#dcd3c1] mt-1 text-[10px]">${numMatch[1]}</span>
@@ -5422,9 +5560,13 @@
           return;
         }
 
-        html += `<p data-tts-line="${lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed)}</p>`;
+        if (indentLevel === 0) {
+          closePrimaryGroup();
+        }
+        html += `<p data-tts-line="${lineIdx}" ${indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed)}</p>`;
       });
 
+      closePrimaryGroup();
       return html;
     }
 
@@ -5676,6 +5818,18 @@
         return;
       }
 
+      if (e.key === "ArrowDown") {
+        if (stepSlideByPrimaryBullet(1)) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        if (stepSlideByPrimaryBullet(-1)) {
+          e.preventDefault();
+        }
+        return;
+      }
       if (e.key === "ArrowLeft") navigateSlide(-1);
       if (e.key === "ArrowRight") navigateSlide(1);
     });
@@ -5685,6 +5839,7 @@
       updateUserLoginUI();
       setupSwipeGesture();
       setupPrompterClickHandler();
+      setupPrimaryBulletWheelScroll();
       updateAdminUI();
       if ("speechSynthesis" in window) {
         populateTTSVoiceSelectors();
