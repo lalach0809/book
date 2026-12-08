@@ -2753,9 +2753,14 @@
             expandAncestorsForNode(nextNode.id);
             navigateSlide(1);
           } else {
-            renderTree(currentBookData.tree);
-            renderSlideViewer();
             stopPrompter();
+            if (nextNode) {
+              expandAncestorsForNode(nextNode.id);
+              navigateSlide(1);
+            } else {
+              renderTree(currentBookData.tree);
+              renderSlideViewer();
+            }
           }
         }
       }
@@ -4961,9 +4966,18 @@
             renderSlideViewer();
             startReadingCurrentSlide(true);
           } else {
-            renderTree(currentBookData.tree);
-            renderSlideViewer();
             stopTTS();
+            if (nextNode) {
+              recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
+              expandAncestorsForNode(nextNode.id);
+              selectedLeafNode = nextNode;
+              currentSlideIdx = 0;
+              renderTree(currentBookData.tree);
+              renderSlideViewer();
+            } else {
+              renderTree(currentBookData.tree);
+              renderSlideViewer();
+            }
           }
         }
         return;
@@ -5075,8 +5089,19 @@
             return;
           }
 
-          renderTree(currentBookData.tree);
-          renderSlideViewer();
+          stopTTS();
+          if (nextNode) {
+            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
+            expandAncestorsForNode(nextNode.id);
+            selectedLeafNode = nextNode;
+            currentSlideIdx = 0;
+            renderTree(currentBookData.tree);
+            renderSlideViewer();
+          } else {
+            renderTree(currentBookData.tree);
+            renderSlideViewer();
+          }
+          return;
         }
 
         stopTTS();
