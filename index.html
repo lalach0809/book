@@ -919,6 +919,42 @@
     function initGenreDropdown() {
       updateGenreDropdownCounts();
       resetViewerToInitialState();
+      prefetchAllGenreBookCounts();
+    }
+
+    async function prefetchAllGenreBookCounts(force = false) {
+      const tasks = BOOK_GENRES.map(async (g) => {
+        const listCacheKey = `CACHE_LIST_${g}`;
+        if (!force && localStorage.getItem(listCacheKey)) {
+          return;
+        }
+        const apiUrl = GENRE_API_URLS[g];
+        if (!apiUrl) return;
+
+        try {
+          const params = new URLSearchParams({
+            action: 'get_book_list',
+            t: Date.now()
+          });
+          const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`);
+          const rawText = await res.text();
+          if (!rawText || rawText.trim().startsWith("<")) return;
+
+          const json = JSON.parse(rawText);
+          if (json && json.success && Array.isArray(json.bookTitles)) {
+            localStorage.setItem(listCacheKey, JSON.stringify(json.bookTitles));
+            if (g === selectedGenre) {
+              availableBookTitles = json.bookTitles;
+            }
+            updateGenreDropdownCounts();
+          }
+        } catch (err) {
+          console.warn(`[${g}] 도서 권수 조회 실패:`, err);
+        }
+      });
+
+      await Promise.allSettled(tasks);
+      updateGenreDropdownCounts();
     }
 
     function updateGenreDropdownCounts() {
@@ -926,22 +962,36 @@
       if (!dropdown) return;
       const curVal = dropdown.value || selectedGenre;
 
-      dropdown.innerHTML = `<option value="">📁 분야 선택</option>`;
+      let totalBooks = 0;
+      let loadedGenresCount = 0;
+      const genreCounts = {};
 
       BOOK_GENRES.forEach(g => {
-        const opt = document.createElement("option");
-        opt.value = g;
-
-        let countText = "";
         try {
           const cachedStr = localStorage.getItem(`CACHE_LIST_${g}`);
           if (cachedStr) {
             const arr = JSON.parse(cachedStr);
             if (Array.isArray(arr)) {
-              countText = ` (${arr.length}권)`;
+              genreCounts[g] = arr.length;
+              totalBooks += arr.length;
+              loadedGenresCount++;
             }
           }
         } catch(e) {}
+      });
+
+      const defaultOptionLabel = loadedGenresCount > 0
+        ? `📁 분야 선택 (총 ${totalBooks}권)`
+        : `📁 분야 선택 (집계 중...)`;
+      dropdown.innerHTML = `<option value="">${defaultOptionLabel}</option>`;
+
+      BOOK_GENRES.forEach(g => {
+        const opt = document.createElement("option");
+        opt.value = g;
+
+        const countText = Object.prototype.hasOwnProperty.call(genreCounts, g)
+          ? ` (${genreCounts[g]}권)`
+          : ` (집계 중...)`;
 
         opt.textContent = `📁 ${g}${countText}`;
         dropdown.appendChild(opt);
@@ -1242,6 +1292,7 @@
       });
 
       updateGenreDropdownCounts();
+      prefetchAllGenreBookCounts(true);
 
       const dropdown = document.getElementById("bookSelectDropdown");
       const bTitle = dropdown ? dropdown.value : currentBookData.title;
@@ -4244,6 +4295,7 @@
       if (!availableBookTitles.includes(bTitle)) {
         loadBookList(0, bTitle, targetLoc);
       } else {
+        prefetchAllGenreBookCounts(true);
         loadBookData(bTitle, true, targetLoc);
       }
     }
