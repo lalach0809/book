@@ -3870,7 +3870,7 @@
         const indentDepth = calcIndentDepth(rawLine);
         const toggleMatch = trimmed.match(/^[▶▸▼▾]\s*(.*)/);
         const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)/);
-        const bulletMatch = trimmed.match(/^[•\-\*⁃◦▪▫]\s+(.*)/);
+        const bulletMatch = trimmed.match(/^(?:[•●○◦⁃▪▫■□◆◇‣·∙]\s*|[\-\*\+]\s+)(.+)/);
         const numberedMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
 
         const isExplicitToggle = Boolean(toggleMatch || headingMatch);
@@ -4022,46 +4022,53 @@
 
       roots.forEach(classifyNode);
 
-      // 본문이 전혀 없고 기호 글머리만 계층적으로 바로 나오는 경우 처리:
-      // 루트 노드의 하위 깊이가 2 이상(예: 토글(1부) -> 글머리(핵심) -> 하위글머리(상세))이면서
-      // 아직 토글이 잡히지 않았다면, 하위 깊이 >= 2인 노드를 목차 토글로 승격 (최대 지정 가능 슬롯 내)
-      const hasAnyPlainText = nonBlank.some(t => t.isPlainText);
-      const hasAnyToggle = roots.some(r => r.isToggle);
-      if (!hasAnyPlainText && !hasAnyToggle && maxAutoLevels > 0) {
-        const promotePureBulletToggles = (nodes, usedSlots) => {
-          if (usedSlots >= maxAutoLevels) return;
-          const anyHasDeepChildren = nodes.some(n => n.token.isSymbolBullet && getMaxSubtreeDepth(n) >= 2);
-          if (!anyHasDeepChildren) return;
+      // 본문+글머리 구조(예: 누가복음)와 본문 없이 토글+글머리만 있는 구조(예: 요한복음)가
+      // 한 번에 함께 붙여넣기 되어도 각 분기(서브트리)별로 독립 판별하도록 처리
+      const promoteAndSyncToggles = (nodes, usedSlots, parentHasPlainText) => {
+        if (usedSlots >= maxAutoLevels || !nodes || nodes.length === 0) return;
 
-          for (const n of nodes) {
-            if (n.token.isSymbolBullet && getMaxSubtreeDepth(n) >= 1) {
-              n.isToggle = true;
-              promotePureBulletToggles(n.children, usedSlots + 1);
-            }
-          }
-        };
-        promotePureBulletToggles(roots, 0);
-      }
-
-      // 동일 계층(형제)에 토글이 하나 이상 존재하면, 같은 계층의 기호 글머리 항목도 함께 목차 토글로 간주
-      // (단, 리프 글머리만 있는 평탄한 요약 목록은 제외)
-      const syncSiblingToggles = (nodes, usedSlots) => {
-        if (usedSlots >= maxAutoLevels) return;
+        // 1) 동일 계층(형제)에 토글이 하나 이상 존재하면, 같은 계층의 기호 글머리 항목도 목차 토글로 동기화
+        //    (예: 누가복음이 토글이면 형제인 요한복음도 편 토글로 승격, 접힌 형제 토글도 본문 오등록 방지)
         const hasToggleSibling = nodes.some(n => n.isToggle);
         if (hasToggleSibling) {
           for (const n of nodes) {
-            if (n.token.isSymbolBullet && !n.isToggle && n.children.length > 0) {
+            if (n.token.isSymbolBullet && !n.isToggle) {
               n.isToggle = true;
             }
           }
         }
+
+        // 2) 현재 분기(부모 서브트리)에 일반 본문이 전혀 없는 순수 토글+글머리 구간이라면
+        //    하위 항목을 가진 노드(깊이 >= 1)를 목차 토글(장/절/관)로 승격
+        if (!parentHasPlainText) {
+          const anyHasChildren = nodes.some(n => n.token.isSymbolBullet && getMaxSubtreeDepth(n) >= 1);
+          if (anyHasChildren) {
+            for (const n of nodes) {
+              if (n.token.isSymbolBullet && getMaxSubtreeDepth(n) >= 1) {
+                n.isToggle = true;
+              }
+            }
+            // 승격 후 같은 계층의 접힌 형제 토글도 함께 동기화
+            for (const n of nodes) {
+              if (n.token.isSymbolBullet && !n.isToggle) {
+                n.isToggle = true;
+              }
+            }
+          }
+        }
+
+        // 3) 각 토글 노드의 하위로 재귀 진입 (해당 토글 서브트리에 일반 본문이 있는지 개별 판단)
         for (const n of nodes) {
           if (n.isToggle && n.children.length > 0) {
-            syncSiblingToggles(n.children, usedSlots + 1);
+            const childSubtreeHasPlain = hasPlainOrExplicitToggleInSubtree(n);
+            promoteAndSyncToggles(n.children, usedSlots + 1, childSubtreeHasPlain);
           }
         }
       };
-      syncSiblingToggles(roots, 0);
+
+      const rootHasAnyPlain = nonBlank.some(t => t.isPlainText);
+      const rootHasAnyToggle = roots.some(r => r.isToggle);
+      promoteAndSyncToggles(roots, 0, rootHasAnyPlain && rootHasAnyToggle);
 
       // 3단계: 계층 순회 및 본문/단독 번호목록 제외, 기호 글머리 요약 슬라이드 추출
       const results = [];
@@ -4133,6 +4140,22 @@
       };
 
       processChildren(roots, [...ctx.fixedLevels], 0);
+
+      // 안전장치: 글머리기호 본문만 입력했는데 계층 판별 과정에서 결과가 비어 있으면
+      // 글머리기호 블록 전체를 그대로 슬라이드로 추출하여 등록되도록 보장
+      if (results.length === 0 && nonBlank.some(t => t.isSymbolBullet)) {
+        const fallbackSlides = parseSimpleSlideBlocks(rawText, startOrder);
+        return fallbackSlides.map(item => ({
+          part: ctx.fixedLevels[0] || "본문",
+          chapter: ctx.fixedLevels[1] || "",
+          section: ctx.fixedLevels[2] || "",
+          subsection: ctx.fixedLevels[3] || "",
+          slideTitle: "",
+          order: item.order,
+          body: item.body
+        }));
+      }
+
       return results;
     }
 
