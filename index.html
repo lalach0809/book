@@ -3974,6 +3974,11 @@
       }
 
       // 2단계: 토글(편/장/절/관) 노드 vs 일반 본문/글머리 요약 판별
+      // (A) 본문+글머리 구조: 하위에 일반 본문(isPlainText)이나 명시적 토글이 있는 경우 토글로 판별
+      // (B) 본문 없이 바로 글머리 영역만 나오는 구조:
+      //     - 3단계 이상 중첩된 글머리 트리(토글 -> 상위 글머리 -> 하위 상세 글머리)가 있는 경우,
+      //       최상위(및 중간) 헤더 노드를 목차 토글로 승격하고 말단 2단계 글머리 묶음만 슬라이드로 등록
+      //     - 평탄한 1~2단계 글머리 목록만 바로 입력된 경우, 전체를 글머리 슬라이드로 바로 등록
       const hasPlainOrExplicitToggleInSubtree = (node) => {
         for (const ch of node.children) {
           if (ch.token.isPlainText || ch.token.isExplicitToggle) {
@@ -3984,6 +3989,16 @@
           }
         }
         return false;
+      };
+
+      const getMaxSubtreeDepth = (node) => {
+        if (!node.children || node.children.length === 0) return 0;
+        let maxD = 0;
+        for (const ch of node.children) {
+          const d = 1 + getMaxSubtreeDepth(ch);
+          if (d > maxD) maxD = d;
+        }
+        return maxD;
       };
 
       const classifyNode = (node) => {
@@ -4007,14 +4022,46 @@
 
       roots.forEach(classifyNode);
 
-      // 최상위(루트)에 토글이 하나 이상 존재하면, 같은 최상위 레벨의 기호 글머리 항목도 모두 '편' 토글로 간주
-      if (roots.some(r => r.isToggle)) {
-        roots.forEach(r => {
-          if (r.token.isSymbolBullet) {
-            r.isToggle = true;
+      // 본문이 전혀 없고 기호 글머리만 계층적으로 바로 나오는 경우 처리:
+      // 루트 노드의 하위 깊이가 2 이상(예: 토글(1부) -> 글머리(핵심) -> 하위글머리(상세))이면서
+      // 아직 토글이 잡히지 않았다면, 하위 깊이 >= 2인 노드를 목차 토글로 승격 (최대 지정 가능 슬롯 내)
+      const hasAnyPlainText = nonBlank.some(t => t.isPlainText);
+      const hasAnyToggle = roots.some(r => r.isToggle);
+      if (!hasAnyPlainText && !hasAnyToggle && maxAutoLevels > 0) {
+        const promotePureBulletToggles = (nodes, usedSlots) => {
+          if (usedSlots >= maxAutoLevels) return;
+          const anyHasDeepChildren = nodes.some(n => n.token.isSymbolBullet && getMaxSubtreeDepth(n) >= 2);
+          if (!anyHasDeepChildren) return;
+
+          for (const n of nodes) {
+            if (n.token.isSymbolBullet && getMaxSubtreeDepth(n) >= 1) {
+              n.isToggle = true;
+              promotePureBulletToggles(n.children, usedSlots + 1);
+            }
           }
-        });
+        };
+        promotePureBulletToggles(roots, 0);
       }
+
+      // 동일 계층(형제)에 토글이 하나 이상 존재하면, 같은 계층의 기호 글머리 항목도 함께 목차 토글로 간주
+      // (단, 리프 글머리만 있는 평탄한 요약 목록은 제외)
+      const syncSiblingToggles = (nodes, usedSlots) => {
+        if (usedSlots >= maxAutoLevels) return;
+        const hasToggleSibling = nodes.some(n => n.isToggle);
+        if (hasToggleSibling) {
+          for (const n of nodes) {
+            if (n.token.isSymbolBullet && !n.isToggle && n.children.length > 0) {
+              n.isToggle = true;
+            }
+          }
+        }
+        for (const n of nodes) {
+          if (n.isToggle && n.children.length > 0) {
+            syncSiblingToggles(n.children, usedSlots + 1);
+          }
+        }
+      };
+      syncSiblingToggles(roots, 0);
 
       // 3단계: 계층 순회 및 본문/단독 번호목록 제외, 기호 글머리 요약 슬라이드 추출
       const results = [];
