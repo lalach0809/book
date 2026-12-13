@@ -1985,6 +1985,14 @@
           renderSlideViewer();
           renderTree(currentBookData.tree);
           updateOverallProgress();
+
+          if (willBeDone) {
+            const nextNode = getNextSlideNode(selectedLeafNode);
+            if (nextNode) {
+              expandAncestorsForNode(nextNode.id);
+              navigateSlide(1);
+            }
+          }
         } else {
           alert("완독 상태 저장 실패: " + ((json && json.error) || "서버 응답 오류"));
         }
