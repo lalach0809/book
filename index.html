@@ -1425,6 +1425,24 @@
       updateOverallProgress();
     }
 
+    // 편·장·절·관 제목이 '19:00' 등 시간 형태 문자열로 들어오더라도
+    // 한국 표준시(KST) 변환이나 시간 포맷 가공 없이 입력받은 원본 그대로 보존합니다.
+    function preserveRawHierarchyTitle(val) {
+      if (val === null || val === undefined) return "";
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        const hh = String(val.getHours()).padStart(2, "0");
+        const mm = String(val.getMinutes()).padStart(2, "0");
+        const ss = String(val.getSeconds()).padStart(2, "0");
+        return ss === "00" ? `${hh}:${mm}` : `${hh}:${mm}:${ss}`;
+      }
+      return String(val);
+    }
+
+    function normalizeRawHierarchyPart(val) {
+      const raw = preserveRawHierarchyTitle(val);
+      return raw.trim() ? raw : "본문";
+    }
+
     function processCurrentBookTree(targetLocation = null) {
       const authorDisplay = document.getElementById("bookAuthorDisplay");
       if (authorDisplay) {
@@ -1435,10 +1453,15 @@
       const partMap = new Map();
 
       rows.forEach(r => {
-        const partStr = (r.part || '').trim();
-        const chapStr = (r.chapter || '').trim();
-        const secStr = (r.section || '').trim();
-        const subStr = (r.subsection || '').trim();
+        const rawPart = preserveRawHierarchyTitle(r.part);
+        const rawChap = preserveRawHierarchyTitle(r.chapter);
+        const rawSec = preserveRawHierarchyTitle(r.section);
+        const rawSub = preserveRawHierarchyTitle(r.subsection);
+
+        const partStr = rawPart.trim() ? rawPart : "";
+        const chapStr = rawChap.trim() ? rawChap : "";
+        const secStr = rawSec.trim() ? rawSec : "";
+        const subStr = rawSub.trim() ? rawSub : "";
 
         const slideItem = {
           rowIndex: r.rowIndex,
@@ -1449,7 +1472,7 @@
           parentType: ""
         };
 
-        const pKey = partStr || "본문";
+        const pKey = rawPart.trim() ? rawPart : "본문";
         if (!partMap.has(pKey)) {
           partMap.set(pKey, { type: "편", name: pKey, chapters: new Map(), slides: [] });
         }
@@ -1838,8 +1861,8 @@
       const firstRow = node.slides && node.slides[0] && node.slides[0].rawRow;
       if (firstRow) {
         return {
-          part: (firstRow.part || "").trim(),
-          chapter: (firstRow.chapter || "").trim()
+          part: preserveRawHierarchyTitle(firstRow.part),
+          chapter: preserveRawHierarchyTitle(firstRow.chapter)
         };
       }
       const ancestors = getNodeAncestors(node.id);
@@ -1847,8 +1870,8 @@
       const pNode = path.find(n => n.type === "편");
       const cNode = path.find(n => n.type === "장");
       return {
-        part: pNode ? pNode.title.trim() : "",
-        chapter: cNode ? cNode.title.trim() : ""
+        part: pNode ? preserveRawHierarchyTitle(pNode.title) : "",
+        chapter: cNode ? preserveRawHierarchyTitle(cNode.title) : ""
       };
     }
 
@@ -4006,10 +4029,10 @@
       if (autoDepthMode === "none") {
         const simple = parseSimpleSlideBlocks(rawText, startOrder);
         return simple.map(item => ({
-          part: ctx.fixedLevels[0] || "본문",
-          chapter: ctx.fixedLevels[1] || "",
-          section: ctx.fixedLevels[2] || "",
-          subsection: ctx.fixedLevels[3] || "",
+          part: (ctx.fixedLevels[0] !== undefined && String(ctx.fixedLevels[0]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[0]) : "본문",
+          chapter: (ctx.fixedLevels[1] !== undefined && String(ctx.fixedLevels[1]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[1]) : "",
+          section: (ctx.fixedLevels[2] !== undefined && String(ctx.fixedLevels[2]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[2]) : "",
+          subsection: (ctx.fixedLevels[3] !== undefined && String(ctx.fixedLevels[3]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[3]) : "",
           slideTitle: "",
           order: item.order,
           body: item.body
@@ -4165,10 +4188,10 @@
       const pushSlide = (levels, lines) => {
         if (!lines || lines.length === 0) return;
 
-        const part = levels[0] || "본문";
-        const chapter = levels[1] || "";
-        const section = levels[2] || "";
-        const subsection = levels[3] || "";
+        const part = (levels[0] !== undefined && levels[0] !== null && String(levels[0]).trim() !== "") ? preserveRawHierarchyTitle(levels[0]) : "본문";
+        const chapter = (levels[1] !== undefined && levels[1] !== null && String(levels[1]).trim() !== "") ? preserveRawHierarchyTitle(levels[1]) : "";
+        const section = (levels[2] !== undefined && levels[2] !== null && String(levels[2]).trim() !== "") ? preserveRawHierarchyTitle(levels[2]) : "";
+        const subsection = (levels[3] !== undefined && levels[3] !== null && String(levels[3]).trim() !== "") ? preserveRawHierarchyTitle(levels[3]) : "";
         const key = `${part}|||${chapter}|||${section}|||${subsection}`;
 
         const nextOrder = orderMap.has(key) ? orderMap.get(key) : startOrder;
@@ -4234,10 +4257,10 @@
       if (results.length === 0 && nonBlank.some(t => t.isSymbolBullet)) {
         const fallbackSlides = parseSimpleSlideBlocks(rawText, startOrder);
         return fallbackSlides.map(item => ({
-          part: ctx.fixedLevels[0] || "본문",
-          chapter: ctx.fixedLevels[1] || "",
-          section: ctx.fixedLevels[2] || "",
-          subsection: ctx.fixedLevels[3] || "",
+          part: (ctx.fixedLevels[0] !== undefined && String(ctx.fixedLevels[0]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[0]) : "본문",
+          chapter: (ctx.fixedLevels[1] !== undefined && String(ctx.fixedLevels[1]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[1]) : "",
+          section: (ctx.fixedLevels[2] !== undefined && String(ctx.fixedLevels[2]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[2]) : "",
+          subsection: (ctx.fixedLevels[3] !== undefined && String(ctx.fixedLevels[3]).trim() !== "") ? preserveRawHierarchyTitle(ctx.fixedLevels[3]) : "",
           slideTitle: "",
           order: item.order,
           body: item.body
