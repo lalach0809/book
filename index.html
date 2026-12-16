@@ -867,6 +867,9 @@
       rows: [],
       tree: null
     };
+    let latestBookListReqId = 0;
+    let latestBookLoadReqId = 0;
+    let activeTargetBookKey = "";
 
     let cloudBookmarks = {};
     let cloudReadingProgress = {};
@@ -1004,6 +1007,10 @@
     }
 
     function resetViewerToInitialState() {
+      latestBookListReqId++;
+      latestBookLoadReqId++;
+      activeTargetBookKey = "";
+      stopTTS();
       stopPrompter();
       const bookDropdown = document.getElementById("bookSelectDropdown");
       const sContent = document.getElementById("slideContent");
@@ -1057,6 +1064,10 @@
       selectedGenre = newGenre;
       localStorage.setItem("BOOK_SELECTED_GENRE", newGenre);
 
+      latestBookListReqId++;
+      latestBookLoadReqId++;
+      activeTargetBookKey = "";
+
       stopTTS();
       stopPrompter();
       cancelInlineEdit();
@@ -1073,15 +1084,17 @@
       loadBookList();
     }
 
-    async function loadBookList(retryCount = 0, targetBookTitle = null, targetLocation = null) {
+    async function loadBookList(retryCount = 0, targetBookTitle = null, targetLocation = null, inheritedReqId = null) {
       if (!selectedGenre) return;
 
-      const dropdown = document.getElementById("bookSelectDropdown");
+      const reqGenre = selectedGenre;
+      const listReqId = inheritedReqId !== null ? inheritedReqId : (++latestBookListReqId);
+
       const badge = document.getElementById("syncStatusBadge");
       const icon = document.getElementById("refreshIcon");
-      const apiUrl = getActiveApiUrl();
+      const apiUrl = GENRE_API_URLS[reqGenre] || getActiveApiUrl();
 
-      const listCacheKey = `CACHE_LIST_${selectedGenre}`;
+      const listCacheKey = `CACHE_LIST_${reqGenre}`;
       const cachedListStr = localStorage.getItem(listCacheKey);
       if (cachedListStr && retryCount === 0) {
         try {
@@ -1115,26 +1128,38 @@
         const json = JSON.parse(rawText);
 
         if (json.success && Array.isArray(json.bookTitles) && json.bookTitles.length > 0) {
-          availableBookTitles = json.bookTitles;
-          localStorage.setItem(listCacheKey, JSON.stringify(availableBookTitles));
-          populateBookDropdown(availableBookTitles, true, targetBookTitle, targetLocation);
+          localStorage.setItem(listCacheKey, JSON.stringify(json.bookTitles));
           updateGenreDropdownCounts();
 
-          if (badge) {
+          if (listReqId !== latestBookListReqId || selectedGenre !== reqGenre) {
+            return;
+          }
+
+          const loadIdBeforePopulate = latestBookLoadReqId;
+          availableBookTitles = json.bookTitles;
+          populateBookDropdown(availableBookTitles, true, targetBookTitle, targetLocation);
+
+          if (badge && latestBookLoadReqId === loadIdBeforePopulate && currentBookData.title) {
             badge.textContent = "완료";
             badge.className = "text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold";
           }
         } else {
-          if (retryCount < 1) {
-            setTimeout(() => loadBookList(retryCount + 1, targetBookTitle, targetLocation), 800);
+          if (listReqId !== latestBookListReqId || selectedGenre !== reqGenre) {
             return;
           }
-          handleEmptyBooks(`[${selectedGenre}] 분야에 등록된 도서 시트가 없습니다.`);
+          if (retryCount < 1) {
+            setTimeout(() => loadBookList(retryCount + 1, targetBookTitle, targetLocation, listReqId), 800);
+            return;
+          }
+          handleEmptyBooks(`[${reqGenre}] 분야에 등록된 도서 시트가 없습니다.`);
         }
       } catch (err) {
+        if (listReqId !== latestBookListReqId || selectedGenre !== reqGenre) {
+          return;
+        }
         console.error("도서 목록 로드 실패:", err);
         if (retryCount < 1) {
-          setTimeout(() => loadBookList(retryCount + 1, targetBookTitle, targetLocation), 1000);
+          setTimeout(() => loadBookList(retryCount + 1, targetBookTitle, targetLocation, listReqId), 1000);
           return;
         }
 
@@ -1143,10 +1168,12 @@
           badge.className = "text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold";
         }
         if (!cachedListStr) {
-          handleEmptyBooks(`[${selectedGenre}] 시트에 연결할 수 없습니다.<br><span class='text-xs text-stone-400'>(${escapeHtml(err.message)})</span>`);
+          handleEmptyBooks(`[${reqGenre}] 시트에 연결할 수 없습니다.<br><span class='text-xs text-stone-400'>(${escapeHtml(err.message)})</span>`);
         }
       } finally {
-        if (icon) icon.classList.remove("fa-spin");
+        if (listReqId === latestBookListReqId && icon && currentBookData.title) {
+          icon.classList.remove("fa-spin");
+        }
       }
     }
 
@@ -1166,31 +1193,38 @@
 
       const lastKey = `LAST_BOOK_${selectedGenre}`;
       const savedBook = localStorage.getItem(lastKey);
-      let targetBook = targetBookTitle || ((savedBook && titles.includes(savedBook)) ? savedBook : titles[0]);
+      const targetBook = targetBookTitle || ((savedBook && titles.includes(savedBook)) ? savedBook : titles[0]);
+      const selectedBook = (currentVal && titles.includes(currentVal) && !targetBookTitle) ? currentVal : targetBook;
 
-      dropdown.value = currentVal && titles.includes(currentVal) && !targetBookTitle ? currentVal : targetBook;
+      dropdown.value = selectedBook;
 
-      if (!isFromServer && targetBook) {
-        loadBookData(targetBook, false, targetLocation);
-      } else if (isFromServer && (!currentBookData.title || currentBookData.title !== dropdown.value || targetLocation)) {
-        loadBookData(dropdown.value, false, targetLocation);
+      const targetKey = `${selectedGenre}___${selectedBook}`;
+      if (!isFromServer && selectedBook) {
+        loadBookData(selectedBook, false, targetLocation);
+      } else if (isFromServer && selectedBook && (activeTargetBookKey !== targetKey || targetLocation)) {
+        loadBookData(selectedBook, false, targetLocation);
       }
     }
 
     async function loadBookData(bookTitle, forceRefresh = false, targetLocation = null) {
       if (!bookTitle) return;
 
+      const reqGenre = selectedGenre;
+      const reqId = ++latestBookLoadReqId;
+      activeTargetBookKey = `${reqGenre}___${bookTitle}`;
+
       const badge = document.getElementById("syncStatusBadge");
       const icon = document.getElementById("refreshIcon");
       const sContent = document.getElementById("slideContent");
-      const apiUrl = getActiveApiUrl();
+      const apiUrl = GENRE_API_URLS[reqGenre] || getActiveApiUrl();
 
       stopTTS();
+      stopPrompter();
       cancelInlineEdit();
       selectedLeafNode = null;
       currentSlideIdx = 0;
 
-      const localKey = `CACHE_DATA_${selectedGenre}_${bookTitle}`;
+      const localKey = `CACHE_DATA_${reqGenre}_${bookTitle}`;
 
       let renderedFromCache = false;
       if (!forceRefresh) {
@@ -1239,13 +1273,17 @@
 
         if (json.success) {
           localStorage.setItem(localKey, JSON.stringify(json));
-          if (currentBookData.title === bookTitle) {
-            if (!renderedFromCache) {
-              applyBookDataToUI(bookTitle, json, targetLocation);
-            } else {
-              syncProgressAndBookmarksFromServer(json);
-            }
+
+          if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) {
+            return;
           }
+
+          if (!renderedFromCache) {
+            applyBookDataToUI(bookTitle, json, targetLocation);
+          } else {
+            syncProgressAndBookmarksFromServer(json);
+          }
+
           if (badge) {
             badge.textContent = "완료";
             badge.className = "text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold";
@@ -1254,6 +1292,9 @@
           throw new Error(json.error || "도서 데이터를 읽을 수 없습니다.");
         }
       } catch (err) {
+        if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) {
+          return;
+        }
         console.error("도서 데이터 로드 에러:", err);
         if (renderedFromCache) {
           if (badge) {
@@ -1266,16 +1307,19 @@
             badge.className = "text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold";
           }
           if (sContent) {
+            const safeJsTitle = escapeHtml(String(bookTitle).replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
             sContent.innerHTML = `<div class="h-full flex flex-col items-center justify-center p-8 text-center text-rose-600 text-xs sm:text-sm leading-relaxed">
               <i class="fa-solid fa-triangle-exclamation text-xl mb-2"></i>
               <strong>도서 데이터를 불러올 수 없습니다.</strong><br>
               <span class="text-stone-500 text-xs mt-1 inline-block">${escapeHtml(err.message)}</span><br>
-              <button onclick="loadBookData('${escapeHtml(bookTitle)}', true)" class="mt-3 px-3 py-1 bg-stone-200 hover:bg-stone-300 text-stone-800 rounded text-xs font-bold transition">다시 시도</button>
+              <button onclick="loadBookData('${safeJsTitle}', true)" class="mt-3 px-3 py-1 bg-stone-200 hover:bg-stone-300 text-stone-800 rounded text-xs font-bold transition">다시 시도</button>
             </div>`;
           }
         }
       } finally {
-        if (icon) icon.classList.remove("fa-spin");
+        if (reqId === latestBookLoadReqId && icon) {
+          icon.classList.remove("fa-spin");
+        }
       }
     }
 
@@ -1322,7 +1366,9 @@
         if (isInlineEditing || isTTSPlaying || isPrompterActive || isTTSPrompterActive) return;
 
         lastSyncAt = now;
-        const localKey = `CACHE_DATA_${selectedGenre}_${currentBookData.title}`;
+        const syncGenre = selectedGenre;
+        const syncBookTitle = currentBookData.title;
+        const localKey = `CACHE_DATA_${syncGenre}_${syncBookTitle}`;
         const cachedBook = localStorage.getItem(localKey);
         if (cachedBook) {
           try {
@@ -1331,10 +1377,10 @@
           } catch (e) {}
         }
 
-        const apiUrl = getActiveApiUrl();
+        const apiUrl = GENRE_API_URLS[syncGenre] || getActiveApiUrl();
         const params = new URLSearchParams({
           action: "get_book_data",
-          bookTitle: currentBookData.title,
+          bookTitle: syncBookTitle,
           t: Date.now()
         });
 
@@ -1343,7 +1389,7 @@
           .then(rawText => {
             if (!rawText || rawText.trim().startsWith("<")) return;
             const json = JSON.parse(rawText);
-            if (json && json.success && currentBookData.title === json.bookTitle || (json && json.success)) {
+            if (json && json.success && selectedGenre === syncGenre && currentBookData.title === syncBookTitle) {
               localStorage.setItem(localKey, JSON.stringify(json));
               syncProgressAndBookmarksFromServer(json);
             }
@@ -1683,6 +1729,31 @@
         const firstSelectable = findFirstSelectable(currentBookData.tree);
         if (firstSelectable) {
           selectNode(firstSelectable, 0, false);
+        } else {
+          const sHeader = document.getElementById("slideHeaderContainer");
+          if (sHeader) sHeader.classList.add("hidden");
+          const headingTitle = document.getElementById("currentHeadingTitle");
+          if (headingTitle) headingTitle.textContent = currentBookData.title || "항목 없음";
+          const breadcrumb = document.getElementById("breadcrumbContainer");
+          if (breadcrumb) {
+            breadcrumb.innerHTML = `<span class="text-indigo-700 font-bold">[${escapeHtml(selectedGenre)}]</span> <span class="text-stone-700 font-bold">${escapeHtml(currentBookData.title)}</span>`;
+          }
+          const sContent = document.getElementById("slideContent");
+          if (sContent) {
+            sContent.innerHTML = `<div class="h-full flex flex-col items-center justify-center p-8 text-center text-stone-400 text-xs sm:text-sm">이 도서에 등록된 슬라이드가 없습니다.</div>`;
+          }
+          const curNum = document.getElementById("currentSlideNum");
+          const totNum = document.getElementById("totalSlideNum");
+          const pageTag = document.getElementById("pageTag");
+          const dots = document.getElementById("dotsContainer");
+          if (curNum) curNum.textContent = 0;
+          if (totNum) totNum.textContent = 0;
+          if (pageTag) pageTag.textContent = "Page 0";
+          if (dots) dots.innerHTML = "";
+          ["prevBtn", "nextBtn", "mobilePrevBtn", "mobileNextBtn", "btnDeleteSlide", "btnStartEdit"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = true;
+          });
         }
       }
     }
@@ -3630,6 +3701,17 @@
       if (selectedGenre !== genre) {
         selectedGenre = genre;
         localStorage.setItem("BOOK_SELECTED_GENRE", genre);
+
+        latestBookListReqId++;
+        latestBookLoadReqId++;
+        activeTargetBookKey = "";
+
+        stopTTS();
+        stopPrompter();
+        cancelInlineEdit();
+        selectedLeafNode = null;
+        currentSlideIdx = 0;
+        currentBookData = { title: "", author: "", rows: [], tree: null };
         
         const genreDropdown = document.getElementById("genreSelectDropdown");
         if (genreDropdown) genreDropdown.value = genre;
@@ -3641,9 +3723,7 @@
           bookDropdown.value = bookTitle;
         }
 
-        loadBookList().then(() => {
-          loadBookData(bookTitle, false);
-        });
+        loadBookList(0, bookTitle);
       } else {
         const bookDropdown = document.getElementById("bookSelectDropdown");
         if (bookDropdown) bookDropdown.value = bookTitle;
