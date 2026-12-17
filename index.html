@@ -309,11 +309,47 @@
         </select>
       </div>
 
-      <!-- 2단계: 도서 선택 -->
-      <div class="relative flex-1 min-w-0">
-        <select id="bookSelectDropdown" onchange="onBookChange(this.value)" disabled class="w-full bg-white hover:bg-stone-50 border border-stone-300 font-bold text-xs sm:text-sm text-stone-900 rounded-lg px-2.5 py-1.5 pr-6 focus:outline-none focus:ring-1 focus:ring-emerald-600 cursor-pointer truncate shadow-xs disabled:opacity-60 disabled:cursor-not-allowed">
-          <option value="">먼저 분야를 선택해주세요</option>
-        </select>
+      <!-- 2단계: 도서 선택 (커스텀 드롭다운 + 로그인 시 독서 상태 컬러 배지) -->
+      <div id="bookDropdownContainer" class="relative flex-1 min-w-0">
+        <input type="hidden" id="bookSelectDropdown" value="">
+        <button type="button" id="bookDropdownTrigger" onclick="toggleBookDropdown()" disabled
+          class="w-full bg-white hover:bg-stone-50 border border-stone-300 font-bold text-xs sm:text-sm text-stone-900 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-emerald-600 cursor-pointer shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-between gap-1.5 text-left transition">
+          <div class="flex items-center gap-1.5 min-w-0 flex-1">
+            <span id="bookDropdownSelectedText" class="truncate text-stone-500 font-semibold">먼저 분야를 선택해주세요</span>
+            <span id="bookDropdownSelectedBadge" class="hidden flex-shrink-0"></span>
+          </div>
+          <i id="bookDropdownChevron" class="fa-solid fa-chevron-down text-[10px] text-stone-400 flex-shrink-0 transition-transform duration-150"></i>
+        </button>
+
+        <!-- 커스텀 드롭다운 패널 -->
+        <div id="bookDropdownPanel" class="hidden absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-xl shadow-xl z-50 overflow-hidden min-w-[240px]">
+          <!-- 로그인 상태일 때만 표시되는 독서 상태 필터 탭 + 일괄 불러오기 버튼 -->
+          <div id="bookDropdownStatusFilterBar" class="hidden p-1.5 bg-stone-50 border-b border-stone-200 flex items-center justify-between gap-1 flex-wrap text-[10px] font-bold">
+            <div class="flex items-center gap-1 flex-wrap">
+              <button type="button" data-status-filter="all" onclick="setBookStatusFilter('all')" class="book-filter-btn px-2 py-0.5 rounded-full border transition bg-stone-800 text-white border-stone-800">전체 <span class="filter-count">0</span></button>
+              <button type="button" data-status-filter="reading" onclick="setBookStatusFilter('reading')" class="book-filter-btn px-2 py-0.5 rounded-full border transition bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100">읽는 중 <span class="filter-count">0</span></button>
+              <button type="button" data-status-filter="completed" onclick="setBookStatusFilter('completed')" class="book-filter-btn px-2 py-0.5 rounded-full border transition bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100">완독 <span class="filter-count">0</span></button>
+              <button type="button" data-status-filter="unread" onclick="setBookStatusFilter('unread')" class="book-filter-btn px-2 py-0.5 rounded-full border transition bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200">안 읽음 <span class="filter-count">0</span></button>
+            </div>
+            <button type="button" id="btnBatchSyncGenreStatus" onclick="syncAllBookStatusesInCurrentGenre(event)"
+              class="px-2 py-0.5 rounded-full border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition flex items-center gap-1 flex-shrink-0 cursor-pointer"
+              title="현재 분야 모든 도서의 기존 완독/책갈피 기록을 일괄 불러와 동기화합니다">
+              <i id="batchSyncStatusIcon" class="fa-solid fa-arrows-rotate text-[9px]"></i>
+              <span id="batchSyncStatusText">상태 불러오기</span>
+            </button>
+          </div>
+
+          <!-- 도서 수가 많을 때 빠른 필터 검색창 -->
+          <div id="bookDropdownSearchWrap" class="hidden p-1.5 border-b border-stone-100 bg-white">
+            <div class="relative">
+              <input type="text" id="bookDropdownSearchInput" oninput="onBookDropdownSearch(this.value)" placeholder="현재 분야 내 도서명 필터..." class="w-full bg-stone-50 border border-stone-200 rounded-lg pl-7 pr-2.5 py-1 text-[11px] focus:outline-none focus:ring-1 focus:ring-emerald-500">
+              <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2 text-[10px] text-stone-400"></i>
+            </div>
+          </div>
+
+          <!-- 도서 목록 컨테이너 -->
+          <div id="bookDropdownList" class="max-h-[55vh] overflow-y-auto p-1.5 space-y-1 custom-scrollbar"></div>
+        </div>
       </div>
 
       <!-- 도서 검색 퀵 버튼 -->
@@ -347,6 +383,11 @@
         <button onclick="handleUserAuthClick()" id="btnUserLoginToggle" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 shadow-xs" title="회원 로그인/로그아웃">
           <i class="fa-solid fa-user text-[10px]"></i>
           <span id="userLoginText">로그인</span>
+        </button>
+
+        <button onclick="toggleManualBookComplete()" id="btnManualCompleteBook" class="hidden px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold rounded-lg transition items-center gap-1 shadow-xs" title="이 도서를 수동으로 읽기 완료(완독) 처리">
+          <i id="manualCompleteIcon" class="fa-regular fa-circle-check text-emerald-600 text-xs"></i>
+          <span id="manualCompleteText" class="hidden sm:inline">완독 체크</span>
         </button>
 
         <button onclick="goToBookmark()" id="btnGoBookmark" class="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold rounded-lg transition flex items-center gap-1 shadow-xs" title="자동 저장된 직전 책갈피로 이동">
@@ -785,12 +826,21 @@
           </p>
         </div>
 
-        <!-- 시스템 정보 및 관리자 비밀번호 -->
-        <div class="space-y-2 pt-0.5">
-          <p class="text-stone-500 text-[11px] leading-relaxed">
-            11개 도서 분류별 전용 Apps Script가 직접 연동되어 있습니다.<br>
-            현재 분야: <strong id="modalCurrentGenreText" class="text-indigo-600 font-bold"></strong>
-          </p>
+        <!-- 통합 Apps Script 연동 및 관리자 비밀번호 -->
+        <div class="space-y-2.5 pt-0.5">
+          <div class="bg-indigo-50/60 p-2.5 rounded-xl border border-indigo-200/80 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="unifiedApiUrlInput" class="font-bold text-indigo-900 flex items-center gap-1">
+                <i class="fa-solid fa-link text-indigo-600 text-[11px]"></i> 통합 Apps Script URL (1개 통합)
+              </label>
+              <span id="apiModeStatusBadge" class="text-[10px] px-1.5 py-0.5 rounded font-bold bg-stone-200 text-stone-600">기존 11개 모드</span>
+            </div>
+            <input type="url" id="unifiedApiUrlInput" class="w-full p-2 bg-white border border-indigo-200 rounded-lg text-[11px] font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-none" placeholder="https://script.google.com/macros/s/.../exec">
+            <p class="text-[10px] text-stone-500 leading-relaxed">
+              통합 웹 앱 URL을 입력하면 11개 분야 모두 1개 스크립트로 연동되어 회원별 독서 상태가 모든 기기에서 동기화됩니다. (비워두면 기존 11개 URL 사용)<br>
+              현재 분야: <strong id="modalCurrentGenreText" class="text-indigo-600 font-bold"></strong>
+            </p>
+          </div>
           <div>
             <label class="block font-bold text-stone-700 mb-1">관리자 비밀번호 변경</label>
             <input type="password" id="adminPasswordInput" class="w-full p-2 border border-stone-300 rounded-lg text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none" placeholder="새 비밀번호 (기본: 1234)">
@@ -836,6 +886,11 @@
   </div>
 
   <script>
+    // [통합 Apps Script 웹 앱 URL] 배포 후 아래 문자열에 붙여넣으면 모든 기기에서 바로 통합 모드로 동작합니다.
+    const DEFAULT_UNIFIED_API_URL = "https://script.google.com/macros/s/AKfycbz9w7WfdR-qAIEd2Cu9vfciyezPNTRU8rW9F3O6pZAOoY3AEpEH_TYRtMpCjtAHYohH/exec";
+    let UNIFIED_API_URL = (localStorage.getItem("BOOK_UNIFIED_API_URL") || DEFAULT_UNIFIED_API_URL || "").trim();
+
+    // (하위 호환용) 통합 URL 미설정 시 사용하는 기존 11개 분야별 URL
     const GENRE_API_URLS = {
       "종교": "https://script.google.com/macros/s/AKfycby6DvIBMHbr_XARJa-vMX9vRdiyAs1WmVmQRQUFlT60544_dL4ZeuHcViP9JJDrLOR5/exec",
       "기술과학": "https://script.google.com/macros/s/AKfycbw6uXBOKNe2Il61-eTQOWX2c3Li0dHdxzh3GaHE_ZNgofpFNlRkkFOm01KlDLFwxpM/exec",
@@ -916,8 +971,803 @@
 
     let parsedSlideList = [];
 
-    function getActiveApiUrl() {
-      return GENRE_API_URLS[selectedGenre] || GENRE_API_URLS["종교"];
+    // 회원별 도서 독서 상태 맵: userBookStatuses[genre][bookTitle] = { status, completedNodes, totalNodes, percent, hasBookmark }
+    let userBookStatuses = {};
+    let bookDropdownStatusFilter = "all";
+    let bookDropdownSearchQuery = "";
+    let isBookDropdownOpen = false;
+    let isBatchSyncingStatuses = false;
+
+    function isUsingUnifiedApi() {
+      return Boolean(UNIFIED_API_URL && UNIFIED_API_URL.startsWith("https://script.google.com/"));
+    }
+
+    function getActiveApiUrl(genreOverride = null) {
+      if (isUsingUnifiedApi()) {
+        return UNIFIED_API_URL;
+      }
+      const targetGenre = genreOverride || selectedGenre;
+      return GENRE_API_URLS[targetGenre] || GENRE_API_URLS["종교"];
+    }
+
+    // 도서 본문(get_book_data) 조회는 프록시 지연·동시 요청 제한을 피하기 위해 해당 분야 직접 URL을 우선 사용
+    function getDirectBookDataUrl(genreOverride = null) {
+      const targetGenre = genreOverride || selectedGenre;
+      return GENRE_API_URLS[targetGenre] || getActiveApiUrl(targetGenre);
+    }
+
+    // localStorage 용량 초과(QuotaExceededError) 시 오래된 도서 데이터 캐시를 자동 정리해 로드 실패 방지
+    function safeSetLocalCache(key, valueStr) {
+      try {
+        localStorage.setItem(key, valueStr);
+        return true;
+      } catch (e) {
+        try {
+          const dataCacheKeys = Object.keys(localStorage).filter(k => k.startsWith("CACHE_DATA_") && k !== key);
+          for (const k of dataCacheKeys) {
+            localStorage.removeItem(k);
+            try {
+              localStorage.setItem(key, valueStr);
+              return true;
+            } catch (e2) {}
+          }
+        } catch (e3) {}
+        console.warn("로컬 캐시 저장 건너뜀(저장공간 부족):", key);
+        return false;
+      }
+    }
+
+    // 행(rows)과 완독/책갈피 맵으로부터 프론트엔드 트리와 동일한 기준의 도서 독서 상태 계산
+    function computeBookStatsFromRawData(bookTitle, rows, bookmarksMap, progressMap) {
+      const safeRows = Array.isArray(rows) ? rows : [];
+      const nodeSlideCounts = new Map();
+
+      safeRows.forEach(r => {
+        const rawPart = preserveRawHierarchyTitle(r.part);
+        const rawChap = preserveRawHierarchyTitle(r.chapter);
+        const rawSec = preserveRawHierarchyTitle(r.section);
+        const rawSub = preserveRawHierarchyTitle(r.subsection);
+
+        const pKey = rawPart.trim() ? rawPart : "본문";
+        const chapStr = rawChap.trim() ? rawChap : "";
+        const secStr = rawSec.trim() ? rawSec : "";
+        const subStr = rawSub.trim() ? rawSub : "";
+
+        let nodeKey = "";
+        if (!chapStr && !secStr && !subStr) nodeKey = `p-${pKey}`;
+        else if (!secStr && !subStr) nodeKey = `c-${pKey}-${chapStr}`;
+        else if (!subStr) nodeKey = `s-${pKey}-${chapStr}-${secStr}`;
+        else nodeKey = `sub-${pKey}-${chapStr}-${secStr}-${subStr}`;
+
+        nodeSlideCounts.set(nodeKey, (nodeSlideCounts.get(nodeKey) || 0) + 1);
+      });
+
+      const validNodeIds = [];
+      for (const [nodeKey, count] of nodeSlideCounts.entries()) {
+        if (count > SLIDE_CHUNK_SIZE) {
+          const chunks = Math.ceil(count / SLIDE_CHUNK_SIZE);
+          for (let i = 1; i <= chunks; i++) {
+            validNodeIds.push(`${nodeKey}__chunk_${i}`);
+          }
+        } else if (count > 0) {
+          validNodeIds.push(nodeKey);
+        }
+      }
+
+      const totalNodes = validNodeIds.length;
+      const userProg = (CURRENT_USER_ID && progressMap && progressMap[CURRENT_USER_ID] && progressMap[CURRENT_USER_ID][bookTitle])
+        ? progressMap[CURRENT_USER_ID][bookTitle]
+        : [];
+      const doneSet = new Set(Array.isArray(userProg) ? userProg : []);
+
+      let completedNodes = 0;
+      validNodeIds.forEach(id => {
+        if (doneSet.has(id)) completedNodes++;
+      });
+
+      const hasBookmark = Boolean(
+        CURRENT_USER_ID &&
+        bookmarksMap &&
+        bookmarksMap[CURRENT_USER_ID] &&
+        bookmarksMap[CURRENT_USER_ID][bookTitle]
+      );
+
+      let percent = totalNodes > 0 ? Math.min(100, Math.round((completedNodes / totalNodes) * 100)) : 0;
+      let status = "unread";
+      if (totalNodes > 0 && completedNodes >= totalNodes) {
+        status = "completed";
+        percent = 100;
+      } else if (completedNodes > 0 || hasBookmark) {
+        status = "reading";
+      }
+
+      return { completedNodes, totalNodes, percent, status, hasBookmark };
+    }
+
+    function updateBatchSyncButtonUI(running, doneCount = 0, totalCount = 0) {
+      const btn = document.getElementById("btnBatchSyncGenreStatus");
+      const icon = document.getElementById("batchSyncStatusIcon");
+      const text = document.getElementById("batchSyncStatusText");
+      if (!btn || !icon || !text) return;
+
+      btn.disabled = Boolean(running);
+      if (running) {
+        icon.className = "fa-solid fa-arrows-rotate fa-spin text-[9px]";
+        text.textContent = `불러오는 중 (${doneCount}/${totalCount})`;
+        btn.className = "px-2 py-0.5 rounded-full border border-indigo-300 bg-indigo-100 text-indigo-800 font-bold transition flex items-center gap-1 flex-shrink-0 opacity-85 cursor-wait";
+      } else {
+        icon.className = "fa-solid fa-arrows-rotate text-[9px]";
+        text.textContent = "상태 불러오기";
+        btn.className = "px-2 py-0.5 rounded-full border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition flex items-center gap-1 flex-shrink-0 cursor-pointer";
+      }
+    }
+
+    async function syncAllBookStatusesInCurrentGenre(e) {
+      if (e) e.stopPropagation();
+      if (!CURRENT_USER_ID) {
+        alert("회원 로그인 후 독서 상태 일괄 불러오기가 가능합니다.");
+        return;
+      }
+      if (!selectedGenre || !Array.isArray(availableBookTitles) || availableBookTitles.length === 0) {
+        alert("먼저 도서 분야를 선택해주세요.");
+        return;
+      }
+      if (isBatchSyncingStatuses) return;
+
+      const targetGenre = selectedGenre;
+      const targetUserId = CURRENT_USER_ID;
+      const titles = [...availableBookTitles];
+      const directUrl = getDirectBookDataUrl(targetGenre);
+      const total = titles.length;
+
+      isBatchSyncingStatuses = true;
+      let done = 0;
+      let syncedActiveCount = 0;
+      updateBatchSyncButtonUI(true, 0, total);
+
+      try {
+        const CONCURRENCY = 3;
+        for (let i = 0; i < titles.length; i += CONCURRENCY) {
+          if (selectedGenre !== targetGenre || CURRENT_USER_ID !== targetUserId) break;
+          const batch = titles.slice(i, i + CONCURRENCY);
+
+          await Promise.allSettled(batch.map(async (bookTitle) => {
+            try {
+              const params = new URLSearchParams({
+                action: "get_book_data",
+                genre: targetGenre,
+                bookTitle: bookTitle,
+                t: Date.now()
+              });
+              const res = await fetch(`${directUrl}${directUrl.includes("?") ? "&" : "?"}${params.toString()}`);
+              const rawText = await res.text();
+              if (!rawText || rawText.trim().startsWith("<")) return;
+
+              const json = JSON.parse(rawText);
+              if (!json || !json.success) return;
+
+              const stats = computeBookStatsFromRawData(
+                bookTitle,
+                json.data || [],
+                json.bookmarks || {},
+                json.readingProgress || {}
+              );
+
+              if (!userBookStatuses[targetGenre]) userBookStatuses[targetGenre] = {};
+              const prev = loadCachedUserBookStatuses(targetGenre)[bookTitle];
+
+              // 수동 완독 처리된 도서는 일괄 동기화 시에도 완독 상태 유지
+              let finalStats = stats;
+              if (prev && prev.status === "completed" && stats.status !== "completed") {
+                const keepTotal = stats.totalNodes || prev.totalNodes || 1;
+                finalStats = {
+                  status: "completed",
+                  completedNodes: keepTotal,
+                  totalNodes: keepTotal,
+                  percent: 100,
+                  hasBookmark: true,
+                  manualCompleted: true
+                };
+              }
+
+              const changed = !prev ||
+                prev.status !== finalStats.status ||
+                prev.completedNodes !== finalStats.completedNodes ||
+                prev.totalNodes !== finalStats.totalNodes ||
+                prev.percent !== finalStats.percent ||
+                Boolean(prev.hasBookmark) !== finalStats.hasBookmark;
+
+              userBookStatuses[targetGenre][bookTitle] = finalStats;
+              saveCachedUserBookStatuses(targetGenre);
+
+              if (finalStats.status !== "unread") {
+                syncedActiveCount++;
+              }
+
+              // 통합 프록시에도 동기화해 다른 기기에서도 즉시 표시되도록 저장
+              if (isUsingUnifiedApi() && (changed || finalStats.status !== "unread")) {
+                fetch(UNIFIED_API_URL, {
+                  method: "POST",
+                  headers: { "Content-Type": "text/plain;charset=utf-8" },
+                  body: JSON.stringify({
+                    action: "sync_book_status",
+                    genre: targetGenre,
+                    userId: targetUserId,
+                    bookTitle: bookTitle,
+                    completedNodes: finalStats.completedNodes,
+                    totalNodes: finalStats.totalNodes,
+                    hasBookmark: finalStats.hasBookmark
+                  })
+                }).catch(() => {});
+              }
+            } catch (err) {
+              console.warn(`[상태 일괄 불러오기] '${bookTitle}' 조회 건너뜀:`, err);
+            } finally {
+              done++;
+              if (selectedGenre === targetGenre && CURRENT_USER_ID === targetUserId) {
+                updateBatchSyncButtonUI(true, done, total);
+                updateBookDropdownTrigger();
+                if (isBookDropdownOpen) renderBookDropdownList();
+              }
+            }
+          }));
+        }
+      } finally {
+        isBatchSyncingStatuses = false;
+        if (selectedGenre === targetGenre && CURRENT_USER_ID === targetUserId) {
+          updateBatchSyncButtonUI(false);
+          updateBookDropdownTrigger();
+          if (isBookDropdownOpen) renderBookDropdownList();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 회원별 도서 독서 상태 (완독 / 읽는 중 / 안 읽음) 관리 및 커스텀 드롭다운 UI
+    // =========================================================================
+    function getStatusCacheKey(genre) {
+      return `BOOK_STATUS_CACHE_${CURRENT_USER_ID || "guest"}_${genre}`;
+    }
+
+    function loadCachedUserBookStatuses(genre) {
+      if (!CURRENT_USER_ID || !genre) return {};
+      if (userBookStatuses[genre] && Object.keys(userBookStatuses[genre]).length > 0) {
+        return userBookStatuses[genre];
+      }
+      try {
+        const raw = localStorage.getItem(getStatusCacheKey(genre));
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            userBookStatuses[genre] = parsed;
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      if (!userBookStatuses[genre]) userBookStatuses[genre] = {};
+      return userBookStatuses[genre];
+    }
+
+    function saveCachedUserBookStatuses(genre) {
+      if (!CURRENT_USER_ID || !genre || !userBookStatuses[genre]) return;
+      try {
+        localStorage.setItem(getStatusCacheKey(genre), JSON.stringify(userBookStatuses[genre]));
+      } catch (e) {}
+    }
+
+    function getBookStatusInfo(genre, bookTitle) {
+      if (!CURRENT_USER_ID || !genre || !bookTitle) {
+        return { status: "unread", completedNodes: 0, totalNodes: 0, percent: 0, hasBookmark: false };
+      }
+      const map = loadCachedUserBookStatuses(genre);
+      const info = map[bookTitle];
+      if (!info) {
+        return { status: "unread", completedNodes: 0, totalNodes: 0, percent: 0, hasBookmark: false };
+      }
+      return {
+        status: info.status || "unread",
+        completedNodes: Number(info.completedNodes) || 0,
+        totalNodes: Number(info.totalNodes) || 0,
+        percent: Number(info.percent) || 0,
+        hasBookmark: Boolean(info.hasBookmark),
+        manualCompleted: Boolean(info.manualCompleted)
+      };
+    }
+
+    function getBookStatusBadgeHtml(statusInfo, compact = false) {
+      if (!CURRENT_USER_ID) return "";
+      const st = (statusInfo && statusInfo.status) || "unread";
+      const pct = (statusInfo && Number(statusInfo.percent)) || 0;
+      const sizeCls = compact
+        ? "text-[9px] px-1.5 py-0.2"
+        : "text-[10px] px-2 py-0.5";
+
+      if (st === "completed") {
+        return `<span class="inline-flex items-center gap-1 rounded-full font-bold border bg-emerald-100 text-emerald-800 border-emerald-300 flex-shrink-0 ${sizeCls}"><i class="fa-solid fa-circle-check text-[9px] text-emerald-600"></i>완독</span>`;
+      }
+      if (st === "reading") {
+        const label = pct > 0 ? `읽는 중 ${pct}%` : "읽는 중";
+        return `<span class="inline-flex items-center gap-1 rounded-full font-bold border bg-amber-100 text-amber-800 border-amber-300 flex-shrink-0 ${sizeCls}"><i class="fa-solid fa-book-open text-[9px] text-amber-600"></i>${label}</span>`;
+      }
+      return `<span class="inline-flex items-center gap-1 rounded-full font-semibold border bg-stone-100 text-stone-500 border-stone-200 flex-shrink-0 ${sizeCls}">안 읽음</span>`;
+    }
+
+    function getCurrentBookNodeStats() {
+      if (!currentBookData.tree || !currentBookData.title) {
+        return { completedNodes: 0, totalNodes: 0, percent: 0, status: "unread", hasBookmark: false };
+      }
+      const slideNodes = getFlattenedSlideNodes();
+      const totalNodes = slideNodes.length;
+      const userProg = (CURRENT_USER_ID && cloudReadingProgress[CURRENT_USER_ID] && cloudReadingProgress[CURRENT_USER_ID][currentBookData.title])
+        ? cloudReadingProgress[CURRENT_USER_ID][currentBookData.title]
+        : [];
+      const doneSet = new Set(Array.isArray(userProg) ? userProg : []);
+      let completedNodes = 0;
+      slideNodes.forEach(n => {
+        if (doneSet.has(n.id)) completedNodes++;
+      });
+
+      const hasBookmark = Boolean(
+        CURRENT_USER_ID &&
+        cloudBookmarks[CURRENT_USER_ID] &&
+        cloudBookmarks[CURRENT_USER_ID][currentBookData.title]
+      );
+
+      let percent = totalNodes > 0 ? Math.min(100, Math.round((completedNodes / totalNodes) * 100)) : 0;
+      let status = "unread";
+      if (totalNodes > 0 && completedNodes >= totalNodes) {
+        status = "completed";
+        percent = 100;
+      } else if (completedNodes > 0 || hasBookmark) {
+        status = "reading";
+      }
+
+      return { completedNodes, totalNodes, percent, status, hasBookmark };
+    }
+
+    function updateManualCompleteButtonUI() {
+      const btn = document.getElementById("btnManualCompleteBook");
+      const icon = document.getElementById("manualCompleteIcon");
+      const text = document.getElementById("manualCompleteText");
+      if (!btn || !icon || !text) return;
+
+      if (!CURRENT_USER_ID || !selectedGenre || !currentBookData.title) {
+        btn.classList.add("hidden");
+        btn.classList.remove("flex");
+        return;
+      }
+
+      btn.classList.remove("hidden");
+      btn.classList.add("flex");
+
+      const info = getBookStatusInfo(selectedGenre, currentBookData.title);
+      if (info.status === "completed") {
+        btn.className = "px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 text-[11px] font-bold rounded-lg transition flex items-center gap-1 shadow-xs";
+        icon.className = "fa-solid fa-circle-check text-white text-xs";
+        text.textContent = "완독됨";
+        btn.title = "읽기 완료(완독) 상태입니다. 클릭하면 수동 완독을 해제합니다.";
+      } else {
+        btn.className = "px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold rounded-lg transition flex items-center gap-1 shadow-xs";
+        icon.className = "fa-regular fa-circle-check text-emerald-600 text-xs";
+        text.textContent = "완독 체크";
+        btn.title = "이 도서를 수동으로 읽기 완료(완독) 처리합니다.";
+      }
+    }
+
+    async function toggleManualBookComplete(genreOverride = null, bookTitleOverride = null) {
+      if (!CURRENT_USER_ID) {
+        alert("수동 완독 체크는 회원 로그인 후 사용할 수 있습니다.");
+        openUserLoginModal();
+        return;
+      }
+
+      const targetGenre = genreOverride || selectedGenre;
+      const targetBook = bookTitleOverride || currentBookData.title;
+      if (!targetGenre || !targetBook) {
+        alert("먼저 도서를 선택해주세요.");
+        return;
+      }
+
+      const currentInfo = getBookStatusInfo(targetGenre, targetBook);
+      const isCurrentlyCompleted = (currentInfo.status === "completed");
+      const isCurrentOpenBook = (targetGenre === selectedGenre && targetBook === currentBookData.title && Boolean(currentBookData.tree));
+
+      let nextStatusObj = null;
+
+      if (!isCurrentlyCompleted) {
+        // 수동으로 읽기 완료(완독) 체크
+        const totalNodes = isCurrentOpenBook
+          ? Math.max(1, getFlattenedSlideNodes().length)
+          : Math.max(1, currentInfo.totalNodes || 1);
+
+        nextStatusObj = {
+          status: "completed",
+          completedNodes: totalNodes,
+          totalNodes: totalNodes,
+          percent: 100,
+          hasBookmark: true,
+          manualCompleted: true
+        };
+      } else {
+        // 완독 해제
+        if (isCurrentOpenBook) {
+          const realNodeStats = getCurrentBookNodeStats();
+          if (realNodeStats.status === "completed") {
+            alert("이 도서는 모든 목차가 개별 완독 체크되어 있어 완독 상태입니다.\n완독을 해제하려면 상단의 [초기화] 버튼을 사용해주세요.");
+            return;
+          }
+          nextStatusObj = {
+            ...realNodeStats,
+            totalNodes: Math.max(1, realNodeStats.totalNodes || 1),
+            manualCompleted: false
+          };
+        } else {
+          const fallbackTotal = Math.max(1, currentInfo.totalNodes || 1);
+          nextStatusObj = {
+            status: "unread",
+            completedNodes: 0,
+            totalNodes: fallbackTotal,
+            percent: 0,
+            hasBookmark: false,
+            manualCompleted: false
+          };
+        }
+      }
+
+      if (!userBookStatuses[targetGenre]) userBookStatuses[targetGenre] = {};
+      userBookStatuses[targetGenre][targetBook] = nextStatusObj;
+      saveCachedUserBookStatuses(targetGenre);
+
+      updateBookDropdownTrigger();
+      updateManualCompleteButtonUI();
+      if (isBookDropdownOpen) {
+        renderBookDropdownList();
+      }
+
+      // 통합 Apps Script에 즉시 동기화 (다른 기기에도 반영)
+      if (isUsingUnifiedApi()) {
+        try {
+          await fetch(UNIFIED_API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "sync_book_status",
+              genre: targetGenre,
+              userId: CURRENT_USER_ID,
+              bookTitle: targetBook,
+              completedNodes: nextStatusObj.completedNodes,
+              totalNodes: nextStatusObj.totalNodes,
+              hasBookmark: nextStatusObj.hasBookmark
+            })
+          });
+        } catch (err) {
+          console.warn("수동 완독 상태 클라우드 동기화 오류:", err);
+        }
+      }
+    }
+
+    function recomputeCurrentBookStatus(shouldSyncToCloud = false) {
+      if (!CURRENT_USER_ID || !selectedGenre || !currentBookData.title || !currentBookData.tree) {
+        updateManualCompleteButtonUI();
+        return;
+      }
+      const stats = getCurrentBookNodeStats();
+      if (!userBookStatuses[selectedGenre]) userBookStatuses[selectedGenre] = {};
+      const prev = loadCachedUserBookStatuses(selectedGenre)[currentBookData.title];
+
+      // 수동 완독 체크된 도서는 목차별 체크가 덜 되어 있더라도 완독 상태 유지
+      let finalStats = stats;
+      if (prev && prev.status === "completed" && stats.status !== "completed") {
+        const keepTotal = Math.max(1, stats.totalNodes || prev.totalNodes || 1);
+        finalStats = {
+          status: "completed",
+          completedNodes: keepTotal,
+          totalNodes: keepTotal,
+          percent: 100,
+          hasBookmark: true,
+          manualCompleted: true
+        };
+      }
+
+      const changed = !prev ||
+        prev.status !== finalStats.status ||
+        prev.completedNodes !== finalStats.completedNodes ||
+        prev.totalNodes !== finalStats.totalNodes ||
+        prev.percent !== finalStats.percent ||
+        Boolean(prev.hasBookmark) !== finalStats.hasBookmark;
+
+      userBookStatuses[selectedGenre][currentBookData.title] = finalStats;
+      saveCachedUserBookStatuses(selectedGenre);
+      updateBookDropdownTrigger();
+      updateManualCompleteButtonUI();
+      if (isBookDropdownOpen) {
+        renderBookDropdownList();
+      }
+
+      if (shouldSyncToCloud && changed && isUsingUnifiedApi()) {
+        fetch(getActiveApiUrl(), {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "sync_book_status",
+            genre: selectedGenre,
+            userId: CURRENT_USER_ID,
+            bookTitle: currentBookData.title,
+            completedNodes: finalStats.completedNodes,
+            totalNodes: finalStats.totalNodes,
+            hasBookmark: finalStats.hasBookmark
+          })
+        }).catch(() => {});
+      }
+    }
+
+    function setBookDropdownDisabled(disabled, placeholderText = "") {
+      const trigger = document.getElementById("bookDropdownTrigger");
+      const textEl = document.getElementById("bookDropdownSelectedText");
+      const badgeEl = document.getElementById("bookDropdownSelectedBadge");
+      const hiddenInput = document.getElementById("bookSelectDropdown");
+
+      if (trigger) trigger.disabled = Boolean(disabled);
+      if (disabled) {
+        closeBookDropdown();
+        if (hiddenInput) hiddenInput.value = "";
+        if (textEl) {
+          textEl.textContent = placeholderText || "먼저 분야를 선택해주세요";
+          textEl.className = "truncate text-stone-500 font-semibold";
+        }
+        if (badgeEl) {
+          badgeEl.innerHTML = "";
+          badgeEl.classList.add("hidden");
+        }
+      }
+      updateManualCompleteButtonUI();
+    }
+
+    function updateBookDropdownTrigger() {
+      const trigger = document.getElementById("bookDropdownTrigger");
+      const textEl = document.getElementById("bookDropdownSelectedText");
+      const badgeEl = document.getElementById("bookDropdownSelectedBadge");
+      const hiddenInput = document.getElementById("bookSelectDropdown");
+      if (!trigger || !textEl) return;
+
+      const selectedTitle = (hiddenInput && hiddenInput.value) || currentBookData.title || "";
+      if (!selectedGenre) {
+        setBookDropdownDisabled(true, "먼저 분야를 선택해주세요");
+        return;
+      }
+
+      if (!selectedTitle) {
+        textEl.textContent = availableBookTitles.length > 0 ? "도서를 선택해주세요" : "등록된 도서 없음";
+        textEl.className = "truncate text-stone-500 font-semibold";
+        if (badgeEl) {
+          badgeEl.innerHTML = "";
+          badgeEl.classList.add("hidden");
+        }
+        return;
+      }
+
+      trigger.disabled = false;
+      textEl.textContent = `📚 ${selectedTitle}`;
+      textEl.className = "truncate text-stone-900 font-bold";
+
+      if (badgeEl) {
+        if (CURRENT_USER_ID) {
+          const info = getBookStatusInfo(selectedGenre, selectedTitle);
+          badgeEl.innerHTML = getBookStatusBadgeHtml(info, true);
+          badgeEl.classList.remove("hidden");
+        } else {
+          badgeEl.innerHTML = "";
+          badgeEl.classList.add("hidden");
+        }
+      }
+      updateManualCompleteButtonUI();
+    }
+
+    function toggleBookDropdown() {
+      const trigger = document.getElementById("bookDropdownTrigger");
+      if (!trigger || trigger.disabled) return;
+      if (isBookDropdownOpen) {
+        closeBookDropdown();
+      } else {
+        openBookDropdown();
+      }
+    }
+
+    function openBookDropdown() {
+      const panel = document.getElementById("bookDropdownPanel");
+      const chevron = document.getElementById("bookDropdownChevron");
+      if (!panel) return;
+      isBookDropdownOpen = true;
+      panel.classList.remove("hidden");
+      if (chevron) chevron.classList.add("rotate-180");
+      renderBookDropdownList();
+    }
+
+    function closeBookDropdown() {
+      const panel = document.getElementById("bookDropdownPanel");
+      const chevron = document.getElementById("bookDropdownChevron");
+      isBookDropdownOpen = false;
+      if (panel) panel.classList.add("hidden");
+      if (chevron) chevron.classList.remove("rotate-180");
+    }
+
+    function setBookStatusFilter(filterKey) {
+      bookDropdownStatusFilter = filterKey || "all";
+      renderBookDropdownList();
+    }
+
+    function onBookDropdownSearch(query) {
+      bookDropdownSearchQuery = (query || "").trim().toLowerCase();
+      renderBookDropdownList();
+    }
+
+    function selectBookFromDropdown(bookTitle) {
+      const hiddenInput = document.getElementById("bookSelectDropdown");
+      if (hiddenInput) hiddenInput.value = bookTitle;
+      closeBookDropdown();
+      updateBookDropdownTrigger();
+      onBookChange(bookTitle);
+    }
+
+    function renderBookDropdownList() {
+      const listEl = document.getElementById("bookDropdownList");
+      const filterBar = document.getElementById("bookDropdownStatusFilterBar");
+      const searchWrap = document.getElementById("bookDropdownSearchWrap");
+      const hiddenInput = document.getElementById("bookSelectDropdown");
+      if (!listEl) return;
+
+      const selectedTitle = (hiddenInput && hiddenInput.value) || currentBookData.title || "";
+      const isLoggedIn = Boolean(CURRENT_USER_ID);
+      const titles = Array.isArray(availableBookTitles) ? availableBookTitles : [];
+
+      if (searchWrap) {
+        if (titles.length > 6) {
+          searchWrap.classList.remove("hidden");
+        } else {
+          searchWrap.classList.add("hidden");
+          bookDropdownSearchQuery = "";
+          const searchInput = document.getElementById("bookDropdownSearchInput");
+          if (searchInput) searchInput.value = "";
+        }
+      }
+
+      const counts = { all: titles.length, reading: 0, completed: 0, unread: 0 };
+      const enriched = titles.map(title => {
+        const info = isLoggedIn ? getBookStatusInfo(selectedGenre, title) : null;
+        if (isLoggedIn && info) {
+          if (info.status === "completed") counts.completed++;
+          else if (info.status === "reading") counts.reading++;
+          else counts.unread++;
+        }
+        return { title, info };
+      });
+
+      if (filterBar) {
+        if (isLoggedIn) {
+          filterBar.classList.remove("hidden");
+          const filterStyles = {
+            all: {
+              active: "bg-stone-800 text-white border-stone-800",
+              inactive: "bg-white text-stone-600 border-stone-200 hover:bg-stone-100"
+            },
+            reading: {
+              active: "bg-amber-500 text-white border-amber-600",
+              inactive: "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+            },
+            completed: {
+              active: "bg-emerald-600 text-white border-emerald-700",
+              inactive: "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+            },
+            unread: {
+              active: "bg-stone-500 text-white border-stone-600",
+              inactive: "bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200"
+            }
+          };
+
+          filterBar.querySelectorAll(".book-filter-btn").forEach(btn => {
+            const key = btn.getAttribute("data-status-filter");
+            const countSpan = btn.querySelector(".filter-count");
+            if (countSpan) countSpan.textContent = counts[key] ?? 0;
+            const isActive = (bookDropdownStatusFilter === key);
+            const st = filterStyles[key] || filterStyles.all;
+            btn.className = `book-filter-btn px-2 py-0.5 rounded-full border transition cursor-pointer ${isActive ? st.active : st.inactive}`;
+          });
+        } else {
+          filterBar.classList.add("hidden");
+          bookDropdownStatusFilter = "all";
+        }
+      }
+
+      const filtered = enriched.filter(item => {
+        if (bookDropdownSearchQuery && !item.title.toLowerCase().includes(bookDropdownSearchQuery)) {
+          return false;
+        }
+        if (isLoggedIn && bookDropdownStatusFilter !== "all") {
+          const st = (item.info && item.info.status) || "unread";
+          return st === bookDropdownStatusFilter;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="p-4 text-center text-xs text-stone-400">해당 조건의 도서가 없습니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = "";
+      filtered.forEach(item => {
+        const isSelected = item.title === selectedTitle;
+        const row = document.createElement("div");
+        row.setAttribute("role", "button");
+        row.tabIndex = 0;
+        row.onclick = () => selectBookFromDropdown(item.title);
+        row.onkeydown = (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            selectBookFromDropdown(item.title);
+          }
+        };
+
+        if (isLoggedIn) {
+          const st = (item.info && item.info.status) || "unread";
+          const isCompleted = (st === "completed");
+          let rowTheme = "bg-white hover:bg-stone-50 border-stone-200/70 text-stone-700";
+          let leftIcon = `<span class="w-2 h-2 rounded-full bg-stone-300 flex-shrink-0"></span>`;
+
+          if (isCompleted) {
+            rowTheme = "bg-emerald-50/70 hover:bg-emerald-100/70 border-emerald-200/80 text-emerald-950";
+            leftIcon = `<span class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>`;
+          } else if (st === "reading") {
+            rowTheme = "bg-amber-50/80 hover:bg-amber-100/70 border-amber-200/90 text-amber-950";
+            leftIcon = `<span class="w-2 h-2 rounded-full bg-amber-500 flex-shrink-0"></span>`;
+          }
+
+          const selectedRing = isSelected ? "ring-2 ring-emerald-500/80 font-bold" : "font-medium";
+          row.className = `w-full px-2.5 py-1.5 rounded-lg border text-left transition flex items-center justify-between gap-2 text-xs cursor-pointer ${rowTheme} ${selectedRing}`;
+
+          const leftWrap = document.createElement("div");
+          leftWrap.className = "flex items-center gap-2 min-w-0 flex-1";
+          leftWrap.innerHTML = `
+            ${leftIcon}
+            <span class="truncate">${escapeHtml(item.title)}</span>
+            ${isSelected ? '<i class="fa-solid fa-check text-[10px] text-emerald-600 flex-shrink-0"></i>' : ''}
+          `;
+
+          const rightWrap = document.createElement("div");
+          rightWrap.className = "flex items-center gap-1.5 flex-shrink-0";
+          rightWrap.innerHTML = getBookStatusBadgeHtml(item.info, false);
+
+          const manualBtn = document.createElement("button");
+          manualBtn.type = "button";
+          manualBtn.className = isCompleted
+            ? "w-6 h-6 rounded-full flex items-center justify-center border bg-emerald-600 hover:bg-rose-500 text-white border-emerald-700 hover:border-rose-600 transition flex-shrink-0 cursor-pointer"
+            : "w-6 h-6 rounded-full flex items-center justify-center border bg-white hover:bg-emerald-600 text-stone-400 hover:text-white border-stone-300 hover:border-emerald-600 transition flex-shrink-0 cursor-pointer";
+          manualBtn.title = isCompleted ? "수동 완독 해제" : "수동으로 완독 체크";
+          manualBtn.innerHTML = isCompleted
+            ? `<i class="fa-solid fa-check text-[10px]"></i>`
+            : `<i class="fa-regular fa-circle-check text-[11px]"></i>`;
+          manualBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            toggleManualBookComplete(selectedGenre, item.title);
+          };
+
+          rightWrap.appendChild(manualBtn);
+          row.appendChild(leftWrap);
+          row.appendChild(rightWrap);
+        } else {
+          // 비로그인 상태: 색깔 구분 및 독서 상태 배지 없이 도서명만 표시
+          const rowCls = isSelected
+            ? "bg-stone-100 border-stone-300 text-stone-900 font-bold"
+            : "bg-white hover:bg-stone-50 border-transparent text-stone-700 font-medium";
+          row.className = `w-full px-2.5 py-2 rounded-lg border text-left transition flex items-center justify-between gap-2 text-xs cursor-pointer ${rowCls}`;
+          row.innerHTML = `
+            <span class="truncate">📚 ${escapeHtml(item.title)}</span>
+            ${isSelected ? '<i class="fa-solid fa-check text-[10px] text-emerald-600 flex-shrink-0"></i>' : ''}
+          `;
+        }
+
+        listEl.appendChild(row);
+      });
     }
 
     function initGenreDropdown() {
@@ -927,37 +1777,48 @@
     }
 
     async function prefetchAllGenreBookCounts(force = false) {
-      const tasks = BOOK_GENRES.map(async (g) => {
-        const listCacheKey = `CACHE_LIST_${g}`;
-        if (!force && localStorage.getItem(listCacheKey)) {
-          return;
-        }
-        const apiUrl = GENRE_API_URLS[g];
-        if (!apiUrl) return;
+      const targetGenres = BOOK_GENRES.filter(g => force || !localStorage.getItem(`CACHE_LIST_${g}`));
+      const batchSize = isUsingUnifiedApi() ? 3 : 6;
 
-        try {
-          const params = new URLSearchParams({
-            action: 'get_book_list',
-            t: Date.now()
-          });
-          const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`);
-          const rawText = await res.text();
-          if (!rawText || rawText.trim().startsWith("<")) return;
+      for (let i = 0; i < targetGenres.length; i += batchSize) {
+        const batch = targetGenres.slice(i, i + batchSize);
+        await Promise.allSettled(batch.map(async (g) => {
+          const listCacheKey = `CACHE_LIST_${g}`;
+          const apiUrl = CURRENT_USER_ID ? getActiveApiUrl(g) : (GENRE_API_URLS[g] || getActiveApiUrl(g));
+          if (!apiUrl) return;
 
-          const json = JSON.parse(rawText);
-          if (json && json.success && Array.isArray(json.bookTitles)) {
-            localStorage.setItem(listCacheKey, JSON.stringify(json.bookTitles));
-            if (g === selectedGenre) {
-              availableBookTitles = json.bookTitles;
+          try {
+            const params = new URLSearchParams({
+              action: 'get_book_list',
+              genre: g,
+              t: Date.now()
+            });
+            if (CURRENT_USER_ID) {
+              params.set('userId', CURRENT_USER_ID);
             }
-            updateGenreDropdownCounts();
-          }
-        } catch (err) {
-          console.warn(`[${g}] 도서 권수 조회 실패:`, err);
-        }
-      });
+            const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`);
+            const rawText = await res.text();
+            if (!rawText || rawText.trim().startsWith("<")) return;
 
-      await Promise.allSettled(tasks);
+            const json = JSON.parse(rawText);
+            if (json && json.success && Array.isArray(json.bookTitles)) {
+              safeSetLocalCache(listCacheKey, JSON.stringify(json.bookTitles));
+              if (CURRENT_USER_ID && json.bookStatuses && typeof json.bookStatuses === "object") {
+                userBookStatuses[g] = { ...(userBookStatuses[g] || {}), ...json.bookStatuses };
+                saveCachedUserBookStatuses(g);
+              }
+              if (g === selectedGenre) {
+                availableBookTitles = json.bookTitles;
+                updateBookDropdownTrigger();
+                if (isBookDropdownOpen) renderBookDropdownList();
+              }
+              updateGenreDropdownCounts();
+            }
+          } catch (err) {
+            console.warn(`[${g}] 도서 권수 조회 실패:`, err);
+          }
+        }));
+      }
       updateGenreDropdownCounts();
     }
 
@@ -1019,10 +1880,10 @@
       const badge = document.getElementById("syncStatusBadge");
       const authorDisplay = document.getElementById("bookAuthorDisplay");
 
-      if (bookDropdown) {
-        bookDropdown.disabled = true;
-        bookDropdown.innerHTML = `<option value="">먼저 분야를 선택해주세요</option>`;
-      }
+      availableBookTitles = [];
+      bookDropdownStatusFilter = "all";
+      bookDropdownSearchQuery = "";
+      setBookDropdownDisabled(true, "먼저 분야를 선택해주세요");
       if (treeCont) {
         treeCont.innerHTML = `<div class="p-6 text-center text-xs text-stone-400">상단에서 도서 분야를 먼저 선택해주세요.</div>`;
       }
@@ -1075,11 +1936,11 @@
       currentSlideIdx = 0;
       currentBookData = { title: "", author: "", rows: [], tree: null };
 
-      const bookDropdown = document.getElementById("bookSelectDropdown");
-      if (bookDropdown) {
-        bookDropdown.disabled = false;
-        bookDropdown.innerHTML = `<option value="">'${newGenre}' 도서 목록 불러오는 중...</option>`;
-      }
+      availableBookTitles = [];
+      bookDropdownStatusFilter = "all";
+      bookDropdownSearchQuery = "";
+      closeBookDropdown();
+      setBookDropdownDisabled(true, `'${newGenre}' 도서 목록 불러오는 중...`);
 
       loadBookList();
     }
@@ -1092,7 +1953,7 @@
 
       const badge = document.getElementById("syncStatusBadge");
       const icon = document.getElementById("refreshIcon");
-      const apiUrl = GENRE_API_URLS[reqGenre] || getActiveApiUrl();
+      const apiUrl = getActiveApiUrl(reqGenre);
 
       const listCacheKey = `CACHE_LIST_${reqGenre}`;
       const cachedListStr = localStorage.getItem(listCacheKey);
@@ -1115,8 +1976,12 @@
       try {
         const params = new URLSearchParams({
           action: 'get_book_list',
+          genre: reqGenre,
           t: Date.now()
         });
+        if (CURRENT_USER_ID) {
+          params.set('userId', CURRENT_USER_ID);
+        }
 
         const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`);
         const rawText = await res.text();
@@ -1129,6 +1994,10 @@
 
         if (json.success && Array.isArray(json.bookTitles) && json.bookTitles.length > 0) {
           localStorage.setItem(listCacheKey, JSON.stringify(json.bookTitles));
+          if (CURRENT_USER_ID && json.bookStatuses && typeof json.bookStatuses === "object") {
+            userBookStatuses[reqGenre] = { ...(loadCachedUserBookStatuses(reqGenre)), ...json.bookStatuses };
+            saveCachedUserBookStatuses(reqGenre);
+          }
           updateGenreDropdownCounts();
 
           if (listReqId !== latestBookListReqId || selectedGenre !== reqGenre) {
@@ -1178,25 +2047,24 @@
     }
 
     function populateBookDropdown(titles, isFromServer = false, targetBookTitle = null, targetLocation = null) {
-      const dropdown = document.getElementById("bookSelectDropdown");
-      if (!dropdown) return;
+      const hiddenInput = document.getElementById("bookSelectDropdown");
+      const trigger = document.getElementById("bookDropdownTrigger");
+      if (!hiddenInput || !trigger) return;
 
-      dropdown.disabled = false;
-      const currentVal = dropdown.value;
-      dropdown.innerHTML = "";
-      titles.forEach(title => {
-        const opt = document.createElement("option");
-        opt.value = title;
-        opt.textContent = `📚 ${title}`;
-        dropdown.appendChild(opt);
-      });
+      availableBookTitles = Array.isArray(titles) ? titles : [];
+      trigger.disabled = false;
+      const currentVal = hiddenInput.value;
 
       const lastKey = `LAST_BOOK_${selectedGenre}`;
       const savedBook = localStorage.getItem(lastKey);
       const targetBook = targetBookTitle || ((savedBook && titles.includes(savedBook)) ? savedBook : titles[0]);
       const selectedBook = (currentVal && titles.includes(currentVal) && !targetBookTitle) ? currentVal : targetBook;
 
-      dropdown.value = selectedBook;
+      hiddenInput.value = selectedBook || "";
+      updateBookDropdownTrigger();
+      if (isBookDropdownOpen) {
+        renderBookDropdownList();
+      }
 
       const targetKey = `${selectedGenre}___${selectedBook}`;
       if (!isFromServer && selectedBook) {
@@ -1204,6 +2072,28 @@
       } else if (isFromServer && selectedBook && (activeTargetBookKey !== targetKey || targetLocation)) {
         loadBookData(selectedBook, false, targetLocation);
       }
+    }
+
+    async function fetchBookDataFromEndpoint(apiUrl, reqGenre, bookTitle) {
+      const params = new URLSearchParams({
+        action: 'get_book_data',
+        genre: reqGenre,
+        bookTitle: bookTitle,
+        t: Date.now()
+      });
+
+      const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`);
+      const rawText = await res.text();
+
+      if (rawText.trim().startsWith("<")) {
+        throw new Error("서버에서 HTML 응답을 반환했습니다. 잠시 후 다시 시도하거나 배포 권한을 확인해주세요.");
+      }
+
+      const json = JSON.parse(rawText);
+      if (!json || !json.success) {
+        throw new Error((json && json.error) || "도서 데이터를 읽을 수 없습니다.");
+      }
+      return json;
     }
 
     async function loadBookData(bookTitle, forceRefresh = false, targetLocation = null) {
@@ -1216,7 +2106,8 @@
       const badge = document.getElementById("syncStatusBadge");
       const icon = document.getElementById("refreshIcon");
       const sContent = document.getElementById("slideContent");
-      const apiUrl = GENRE_API_URLS[reqGenre] || getActiveApiUrl();
+      const primaryUrl = getDirectBookDataUrl(reqGenre);
+      const fallbackUrl = getActiveApiUrl(reqGenre);
 
       stopTTS();
       stopPrompter();
@@ -1256,40 +2147,46 @@
       }
 
       try {
-        const params = new URLSearchParams({
-          action: 'get_book_data',
-          bookTitle: bookTitle,
-          t: Date.now()
-        });
+        let json = null;
+        let lastErr = null;
+        const candidateUrls = (fallbackUrl && fallbackUrl !== primaryUrl)
+          ? [primaryUrl, primaryUrl, fallbackUrl]
+          : [primaryUrl, primaryUrl];
 
-        const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${params.toString()}`);
-        const rawText = await res.text();
-
-        if (rawText.trim().startsWith("<")) {
-          throw new Error("서버에서 HTML 에러 페이지를 반환했습니다. 배포 권한 또는 도서명을 확인해주세요.");
+        for (let attempt = 0; attempt < candidateUrls.length; attempt++) {
+          if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) return;
+          try {
+            if (attempt > 0) {
+              await new Promise(r => setTimeout(r, 600));
+              if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) return;
+            }
+            json = await fetchBookDataFromEndpoint(candidateUrls[attempt], reqGenre, bookTitle);
+            break;
+          } catch (attemptErr) {
+            lastErr = attemptErr;
+          }
         }
 
-        const json = JSON.parse(rawText);
+        if (!json) {
+          throw lastErr || new Error("도서 데이터를 읽을 수 없습니다.");
+        }
 
-        if (json.success) {
-          localStorage.setItem(localKey, JSON.stringify(json));
+        // 로컬 캐시 저장 실패(용량 초과 등)가 도서 로드 자체를 실패시키지 않도록 안전 저장
+        safeSetLocalCache(localKey, JSON.stringify(json));
 
-          if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) {
-            return;
-          }
+        if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) {
+          return;
+        }
 
-          if (!renderedFromCache) {
-            applyBookDataToUI(bookTitle, json, targetLocation);
-          } else {
-            syncProgressAndBookmarksFromServer(json);
-          }
-
-          if (badge) {
-            badge.textContent = "완료";
-            badge.className = "text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold";
-          }
+        if (!renderedFromCache) {
+          applyBookDataToUI(bookTitle, json, targetLocation);
         } else {
-          throw new Error(json.error || "도서 데이터를 읽을 수 없습니다.");
+          syncProgressAndBookmarksFromServer(json);
+        }
+
+        if (badge) {
+          badge.textContent = "완료";
+          badge.className = "text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold";
         }
       } catch (err) {
         if (reqId !== latestBookLoadReqId || selectedGenre !== reqGenre) {
@@ -1345,6 +2242,7 @@
 
       if (progChanged || bmChanged) {
         updateBookmarkButtonUI();
+        recomputeCurrentBookStatus(false);
         if (currentBookData.tree) {
           renderTree(currentBookData.tree);
         }
@@ -1377,9 +2275,10 @@
           } catch (e) {}
         }
 
-        const apiUrl = GENRE_API_URLS[syncGenre] || getActiveApiUrl();
+        const apiUrl = getDirectBookDataUrl(syncGenre);
         const params = new URLSearchParams({
           action: "get_book_data",
+          genre: syncGenre,
           bookTitle: syncBookTitle,
           t: Date.now()
         });
@@ -1390,7 +2289,7 @@
             if (!rawText || rawText.trim().startsWith("<")) return;
             const json = JSON.parse(rawText);
             if (json && json.success && selectedGenre === syncGenre && currentBookData.title === syncBookTitle) {
-              localStorage.setItem(localKey, JSON.stringify(json));
+              safeSetLocalCache(localKey, JSON.stringify(json));
               syncProgressAndBookmarksFromServer(json);
             }
           })
@@ -1418,6 +2317,7 @@
       if (bDropdown && bDropdown.value !== bookTitle) {
         bDropdown.value = bookTitle;
       }
+      updateBookDropdownTrigger();
 
       processCurrentBookTree(targetLocation);
     }
@@ -1451,7 +2351,8 @@
       const badge = document.getElementById("syncStatusBadge");
       const authorDisplay = document.getElementById("bookAuthorDisplay");
 
-      if (dropdown) dropdown.innerHTML = `<option value="">등록된 도서 없음</option>`;
+      availableBookTitles = [];
+      setBookDropdownDisabled(true, "등록된 도서 없음");
       if (authorDisplay) authorDisplay.innerHTML = `<i class="fa-solid fa-user-pen mr-0.5 text-stone-400"></i>저자 없음`;
       if (badge) {
         badge.textContent = "도서 없음";
@@ -1720,6 +2621,7 @@
       }
 
       computeBookReadingMetrics();
+      recomputeCurrentBookStatus(true);
       renderTree(currentBookData.tree);
       updateOverallProgress();
 
@@ -1996,20 +2898,26 @@
           try {
             const parsed = JSON.parse(cached);
             parsed.readingProgress = cloudReadingProgress;
-            localStorage.setItem(localKey, JSON.stringify(parsed));
+            safeSetLocalCache(localKey, JSON.stringify(parsed));
           } catch (e) {}
         }
+
+        recomputeCurrentBookStatus(false);
+        const autoStats = getCurrentBookNodeStats();
 
         fetch(getActiveApiUrl(), {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             action: "toggle_node_progress",
+            genre: selectedGenre,
             userId: CURRENT_USER_ID,
             bookTitle: currentBookData.title,
             nodeId: nodeId,
             nodeTitle: nodeTitle,
-            completed: true
+            completed: true,
+            totalNodes: autoStats.totalNodes,
+            hasBookmark: autoStats.hasBookmark
           })
         }).catch(err => console.error("자동 완독 동기화 오류:", err));
       } else {
@@ -2041,17 +2949,21 @@
         btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>동기화 중...</span>`;
       }
 
+      const curStatsBeforeToggle = getCurrentBookNodeStats();
       try {
         const res = await fetch(getActiveApiUrl(), {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             action: "toggle_node_progress",
+            genre: selectedGenre,
             userId: CURRENT_USER_ID,
             bookTitle: currentBookData.title,
             nodeId: nodeId,
             nodeTitle: nodeTitle,
-            completed: willBeDone
+            completed: willBeDone,
+            totalNodes: curStatsBeforeToggle.totalNodes,
+            hasBookmark: curStatsBeforeToggle.hasBookmark
           })
         });
 
@@ -2080,9 +2992,10 @@
           if (cached) {
             const parsed = JSON.parse(cached);
             parsed.readingProgress = cloudReadingProgress;
-            localStorage.setItem(localKey, JSON.stringify(parsed));
+            safeSetLocalCache(localKey, JSON.stringify(parsed));
           }
 
+          recomputeCurrentBookStatus(false);
           renderSlideViewer();
           renderTree(currentBookData.tree);
           updateOverallProgress();
@@ -2113,13 +3026,18 @@
       if (!currentBookData.title) return;
       const userProg = cloudReadingProgress[CURRENT_USER_ID] && cloudReadingProgress[CURRENT_USER_ID][currentBookData.title];
       const currentDones = userProg || [];
+      const curBookStatus = getBookStatusInfo(selectedGenre, currentBookData.title);
 
-      if (currentDones.length === 0) {
+      if (currentDones.length === 0 && curBookStatus.status !== "completed") {
         alert(`회원 ${CURRENT_USER_ID}번의 '${currentBookData.title}' 완독 기록이 없습니다.`);
         return;
       }
 
-      if (!confirm(`[회원 ${CURRENT_USER_ID}번] '${currentBookData.title}' 도서의 완독 기록(${currentDones.length}개)을 모두 초기화하시겠습니까?`)) {
+      const confirmMsg = currentDones.length > 0
+        ? `[회원 ${CURRENT_USER_ID}번] '${currentBookData.title}' 도서의 완독 기록(${currentDones.length}개)을 모두 초기화하시겠습니까?`
+        : `[회원 ${CURRENT_USER_ID}번] '${currentBookData.title}' 도서의 수동 완독 상태를 초기화하시겠습니까?`;
+
+      if (!confirm(confirmMsg)) {
         return;
       }
 
@@ -2130,13 +3048,16 @@
       }
 
       try {
+        const totalNodesForReset = getFlattenedSlideNodes().length;
         const res = await fetch(getActiveApiUrl(), {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             action: "reset_book_progress",
+            genre: selectedGenre,
             userId: CURRENT_USER_ID,
-            bookTitle: currentBookData.title
+            bookTitle: currentBookData.title,
+            totalNodes: totalNodesForReset
           })
         });
 
@@ -2158,8 +3079,22 @@
           if (cached) {
             const parsed = JSON.parse(cached);
             parsed.readingProgress = cloudReadingProgress;
-            localStorage.setItem(localKey, JSON.stringify(parsed));
+            safeSetLocalCache(localKey, JSON.stringify(parsed));
           }
+
+          if (!userBookStatuses[selectedGenre]) userBookStatuses[selectedGenre] = {};
+          userBookStatuses[selectedGenre][currentBookData.title] = {
+            status: "unread",
+            completedNodes: 0,
+            totalNodes: totalNodesForReset,
+            percent: 0,
+            hasBookmark: false,
+            manualCompleted: false
+          };
+          saveCachedUserBookStatuses(selectedGenre);
+          updateBookDropdownTrigger();
+          updateManualCompleteButtonUI();
+          if (isBookDropdownOpen) renderBookDropdownList();
 
           renderSlideViewer();
           renderTree(currentBookData.tree);
@@ -3674,13 +4609,20 @@
         
         card.onclick = () => selectBookFromSearch(item.genre, item.title);
 
+        const statusBadgeHtml = CURRENT_USER_ID
+          ? getBookStatusBadgeHtml(getBookStatusInfo(item.genre, item.title), true)
+          : "";
+
         card.innerHTML = `
-          <div class="flex items-center gap-2 min-w-0 pr-2">
+          <div class="flex items-center gap-2 min-w-0 pr-2 flex-1">
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 flex-shrink-0">
               📁 ${escapeHtml(item.genre)}
             </span>
-            <div class="min-w-0">
-              <h4 class="text-xs sm:text-sm font-semibold truncate leading-tight">${escapeHtml(item.title)}</h4>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <h4 class="text-xs sm:text-sm font-semibold truncate leading-tight">${escapeHtml(item.title)}</h4>
+                ${statusBadgeHtml}
+              </div>
               ${isCurrent ? `<span class="text-[9px] text-emerald-600 font-bold">현재 열려 있는 도서</span>` : ''}
             </div>
           </div>
@@ -3718,15 +4660,15 @@
 
         const bookDropdown = document.getElementById("bookSelectDropdown");
         if (bookDropdown) {
-          bookDropdown.disabled = false;
-          bookDropdown.innerHTML = `<option value="${escapeHtml(bookTitle)}">📚 ${escapeHtml(bookTitle)}</option>`;
           bookDropdown.value = bookTitle;
         }
+        updateBookDropdownTrigger();
 
         loadBookList(0, bookTitle);
       } else {
         const bookDropdown = document.getElementById("bookSelectDropdown");
         if (bookDropdown) bookDropdown.value = bookTitle;
+        updateBookDropdownTrigger();
         loadBookData(bookTitle, false);
       }
     }
@@ -3816,6 +4758,7 @@
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             action: "update_body",
+            genre: selectedGenre,
             bookTitle: currentBookData.title,
             rowIndex: cur.rowIndex,
             slideBody: newBody
@@ -3835,7 +4778,7 @@
           if (cur.rawRow) cur.rawRow.slideBody = newBody;
 
           const localKey = `CACHE_DATA_${selectedGenre}_${currentBookData.title}`;
-          localStorage.setItem(localKey, JSON.stringify({
+          safeSetLocalCache(localKey, JSON.stringify({
             data: currentBookData.rows,
             bookmarks: cloudBookmarks,
             readingProgress: cloudReadingProgress
@@ -3886,6 +4829,7 @@
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             action: "delete",
+            genre: selectedGenre,
             bookTitle: currentBookData.title,
             rowIndex: curSlide.rowIndex
           })
@@ -4496,6 +5440,7 @@
 
         const payload = {
           action: "create",
+          genre: selectedGenre,
           bookTitle: bTitle,
           author: author || "저자 미상",
           part: part,
@@ -4626,21 +5571,27 @@
           try {
             const parsed = JSON.parse(cached);
             parsed.bookmarks = cloudBookmarks;
-            localStorage.setItem(localKey, JSON.stringify(parsed));
+            safeSetLocalCache(localKey, JSON.stringify(parsed));
           } catch (e) {}
         }
+
+        recomputeCurrentBookStatus(false);
+        const bmStats = getCurrentBookNodeStats();
 
         fetch(getActiveApiUrl(), {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             action: "save_bookmark",
+            genre: selectedGenre,
             userId: CURRENT_USER_ID,
             bookTitle: currentBookData.title,
             clear: false,
             nodeId: prevNode.id,
             nodeTitle: prevNode.title,
-            slideIdx: safeIdx
+            slideIdx: safeIdx,
+            completedNodes: bmStats.completedNodes,
+            totalNodes: bmStats.totalNodes
           })
         }).catch(err => console.error("자동 책갈피 동기화 오류:", err));
       }
@@ -4700,7 +5651,11 @@
         if (confirm(`현재 [회원 ${CURRENT_USER_ID}번]으로 로그인 중입니다.\n로그아웃하시겠습니까?`)) {
           CURRENT_USER_ID = null;
           localStorage.removeItem("BOOK_CURRENT_USER_ID");
+          userBookStatuses = {};
+          bookDropdownStatusFilter = "all";
           updateUserLoginUI();
+          updateBookDropdownTrigger();
+          if (isBookDropdownOpen) renderBookDropdownList();
           renderSlideViewer();
           renderTree(currentBookData.tree);
           updateOverallProgress();
@@ -4736,13 +5691,25 @@
 
       CURRENT_USER_ID = String(num);
       localStorage.setItem("BOOK_CURRENT_USER_ID", CURRENT_USER_ID);
+      userBookStatuses = {};
+      bookDropdownStatusFilter = "all";
       closeModal("userLoginModal");
       updateUserLoginUI();
+
+      if (selectedGenre) {
+        loadCachedUserBookStatuses(selectedGenre);
+      }
+      recomputeCurrentBookStatus(false);
+      updateBookDropdownTrigger();
+      if (isBookDropdownOpen) renderBookDropdownList();
 
       renderSlideViewer();
       renderTree(currentBookData.tree);
       updateOverallProgress();
 
+      if (selectedGenre) {
+        loadBookList(0, currentBookData.title || null);
+      }
       if (selectedGenre && currentBookData.title) {
         loadBookData(currentBookData.title, true);
       }
@@ -6057,6 +7024,19 @@
       if (pitchInput) pitchInput.value = String(ttsVoicePitch || 1.0);
       onTTSPitchSliderInput(ttsVoicePitch || 1.0);
 
+      const unifiedInput = document.getElementById("unifiedApiUrlInput");
+      if (unifiedInput) unifiedInput.value = UNIFIED_API_URL || "";
+      const modeBadge = document.getElementById("apiModeStatusBadge");
+      if (modeBadge) {
+        if (isUsingUnifiedApi()) {
+          modeBadge.textContent = "통합 1개 모드 활성";
+          modeBadge.className = "text-[10px] px-1.5 py-0.5 rounded font-bold bg-emerald-100 text-emerald-700";
+        } else {
+          modeBadge.textContent = "기존 11개 모드";
+          modeBadge.className = "text-[10px] px-1.5 py-0.5 rounded font-bold bg-stone-200 text-stone-600";
+        }
+      }
+
       const genreText = document.getElementById("modalCurrentGenreText");
       if (genreText) genreText.textContent = selectedGenre ? `${selectedGenre} (URL: ${getActiveApiUrl().substring(0, 42)}...)` : "분야 미선택";
       const pwInput = document.getElementById("adminPasswordInput");
@@ -6087,11 +7067,27 @@
       localStorage.setItem("BOOK_TTS_EN_VOICE_URI", selectedEnVoiceURI);
       localStorage.setItem("BOOK_TTS_PITCH", String(ttsVoicePitch));
 
+      const unifiedInput = document.getElementById("unifiedApiUrlInput");
+      const prevUnifiedUrl = UNIFIED_API_URL;
+      if (unifiedInput) {
+        const nextUrl = unifiedInput.value.trim();
+        UNIFIED_API_URL = nextUrl;
+        if (nextUrl) {
+          localStorage.setItem("BOOK_UNIFIED_API_URL", nextUrl);
+        } else {
+          localStorage.removeItem("BOOK_UNIFIED_API_URL");
+        }
+      }
+
       const pwInput = document.getElementById("adminPasswordInput");
       const newPw = pwInput ? pwInput.value.trim() : "";
       if (newPw) {
         ADMIN_PASSWORD = newPw;
         localStorage.setItem("BOOK_ADMIN_PW", newPw);
+      }
+
+      if (prevUnifiedUrl !== UNIFIED_API_URL && selectedGenre) {
+        loadBookList(0, currentBookData.title || null);
       }
 
       // 현재 TTS 또는 TTS프롬프터가 재생 중이라면 새 성우·음높이를 현재 위치부터 즉시 반영
@@ -6114,6 +7110,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        closeBookDropdown();
         closeModal("bookSearchModal");
         closeModal("addDataModal");
         closeModal("apiSettingModal");
@@ -6155,6 +7152,14 @@
       }
       if (e.key === "ArrowLeft") navigateSlide(-1);
       if (e.key === "ArrowRight") navigateSlide(1);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!isBookDropdownOpen) return;
+      const container = document.getElementById("bookDropdownContainer");
+      if (container && !container.contains(e.target)) {
+        closeBookDropdown();
+      }
     });
 
     window.addEventListener("DOMContentLoaded", () => {
