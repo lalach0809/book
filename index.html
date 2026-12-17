@@ -390,7 +390,7 @@
           <span id="manualCompleteText" class="hidden sm:inline">완독 체크</span>
         </button>
 
-        <button onclick="goToBookmark()" id="btnGoBookmark" class="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold rounded-lg transition flex items-center gap-1 shadow-xs" title="자동 저장된 직전 책갈피로 이동">
+        <button onclick="goToBookmark()" id="btnGoBookmark" class="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold rounded-lg transition flex items-center gap-1 shadow-xs" title="자동 저장된 현재 책갈피로 이동">
           <i class="fa-solid fa-bookmark text-amber-600 text-xs"></i>
           <span class="hidden sm:inline">책갈피</span>
         </button>
@@ -2787,13 +2787,8 @@
       return li;
     }
 
-    function selectNode(node, slideIdx = 0, recordPrev = true) {
-      if (recordPrev && selectedLeafNode && selectedLeafNode.slides && selectedLeafNode.slides.length > 0) {
-        const isDifferentPosition = (selectedLeafNode.id !== node.id) || (currentSlideIdx !== slideIdx);
-        if (isDifferentPosition) {
-          recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
-        }
-      }
+    function selectNode(node, slideIdx = 0, recordBookmark = true) {
+      const isDifferentPosition = !selectedLeafNode || (selectedLeafNode.id !== node.id) || (currentSlideIdx !== slideIdx);
 
       stopTTS();
       cancelInlineEdit();
@@ -2801,6 +2796,11 @@
       currentSlideIdx = slideIdx;
       prompterLineIndex = 0;
       prompterCharIndex = 0;
+
+      if (recordBookmark && isDifferentPosition && selectedLeafNode && selectedLeafNode.slides && selectedLeafNode.slides.length > 0) {
+        recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
+      }
+
       renderTree(currentBookData.tree);
       renderSlideViewer();
     }
@@ -3594,12 +3594,13 @@
           }`;
           b.title = `슬라이드 ${idx + 1} 이동`;
           b.onclick = () => {
-            if (currentSlideIdx !== idx && selectedLeafNode) {
-              recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
-            }
+            const isChanged = currentSlideIdx !== idx;
             currentSlideIdx = idx;
             prompterLineIndex = 0;
             prompterCharIndex = 0;
+            if (isChanged && selectedLeafNode) {
+              recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
+            }
             renderSlideViewer();
           };
           dots.appendChild(b);
@@ -3626,15 +3627,12 @@
       cancelInlineEdit();
       clearPrompterTimer();
 
-      const prevNode = selectedLeafNode;
-      const prevIdx = currentSlideIdx;
-
       const slides = selectedLeafNode.slides;
       const targetIdx = currentSlideIdx + dir;
 
       if (targetIdx >= 0 && targetIdx < slides.length) {
-        recordPreviousSlideBookmark(prevNode, prevIdx);
         currentSlideIdx = targetIdx;
+        recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
         prompterLineIndex = 0;
         prompterCharIndex = 0;
         renderSlideViewer();
@@ -3646,9 +3644,9 @@
 
       if (dir > 0 && targetIdx >= slides.length) {
         if (nodeIdx !== -1 && nodeIdx < allNodes.length - 1) {
-          recordPreviousSlideBookmark(prevNode, prevIdx);
           selectedLeafNode = allNodes[nodeIdx + 1];
           currentSlideIdx = 0;
+          recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           prompterLineIndex = 0;
           prompterCharIndex = 0;
           renderTree(currentBookData.tree);
@@ -3659,9 +3657,9 @@
 
       if (dir < 0 && targetIdx < 0) {
         if (nodeIdx > 0) {
-          recordPreviousSlideBookmark(prevNode, prevIdx);
           selectedLeafNode = allNodes[nodeIdx - 1];
           currentSlideIdx = Math.max(0, (selectedLeafNode.slides ? selectedLeafNode.slides.length - 1 : 0));
+          recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           prompterLineIndex = 0;
           prompterCharIndex = 0;
           renderTree(currentBookData.tree);
@@ -5535,25 +5533,25 @@
       if (bm && bm.nodeId) {
         btn.title = `책갈피 이동: ${bm.nodeTitle || ''} (${(bm.slideIdx || 0) + 1}P)`;
       } else {
-        btn.title = "자동 저장된 직전 책갈피로 이동";
+        btn.title = "자동 저장된 현재 책갈피로 이동";
       }
     }
 
-    function recordPreviousSlideBookmark(prevNode, prevSlideIdx) {
-      if (!prevNode || !currentBookData.title) return;
-      if (!prevNode.slides || prevNode.slides.length === 0) return;
+    function recordCurrentSlideBookmark(targetNode, targetSlideIdx) {
+      if (!targetNode || !currentBookData.title) return;
+      if (!targetNode.slides || targetNode.slides.length === 0) return;
 
-      const safeIdx = Math.max(0, Math.min(prevSlideIdx, prevNode.slides.length - 1));
+      const safeIdx = Math.max(0, Math.min(targetSlideIdx, targetNode.slides.length - 1));
       const existing = getStoredBookmarkForCurrentBook();
-      if (existing && existing.nodeId === prevNode.id && existing.slideIdx === safeIdx) {
+      if (existing && existing.nodeId === targetNode.id && existing.slideIdx === safeIdx) {
         return;
       }
 
       const bmData = {
         userId: CURRENT_USER_ID || "guest",
         bookTitle: currentBookData.title,
-        nodeId: prevNode.id,
-        nodeTitle: prevNode.title,
+        nodeId: targetNode.id,
+        nodeTitle: targetNode.title,
         slideIdx: safeIdx
       };
 
@@ -5587,8 +5585,8 @@
             userId: CURRENT_USER_ID,
             bookTitle: currentBookData.title,
             clear: false,
-            nodeId: prevNode.id,
-            nodeTitle: prevNode.title,
+            nodeId: targetNode.id,
+            nodeTitle: targetNode.title,
             slideIdx: safeIdx,
             completedNodes: bmStats.completedNodes,
             totalNodes: bmStats.totalNodes
@@ -5602,7 +5600,7 @@
     function goToBookmark() {
       const userBm = getStoredBookmarkForCurrentBook();
       if (!userBm || !userBm.nodeId) {
-        alert(`'${currentBookData.title || "현재 도서"}'에 자동 기록된 직전 책갈피가 없습니다.`);
+        alert(`'${currentBookData.title || "현재 도서"}'에 자동 기록된 책갈피가 없습니다.`);
         return;
       }
 
@@ -5639,7 +5637,7 @@
 
       if (targetNode) {
         expandAncestorsForNode(targetNode.id);
-        selectNode(targetNode, targetSlideIdx, true);
+        selectNode(targetNode, targetSlideIdx, false);
       } else {
         alert("책갈피가 지정된 항목을 찾을 수 없습니다.");
       }
@@ -6352,28 +6350,28 @@
 
       if (segments.length === 0) {
         if (currentSlideIdx < selectedLeafNode.slides.length - 1) {
-          recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
           currentSlideIdx++;
+          recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           renderSlideViewer();
           startReadingCurrentSlide(false);
         } else {
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
           if (!selectedLeafNode.isSlideChunk && nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
-            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
             currentSlideIdx = 0;
+            recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
             renderTree(currentBookData.tree);
             renderSlideViewer();
             startReadingCurrentSlide(true);
           } else {
             stopTTS();
             if (nextNode) {
-              recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
               expandAncestorsForNode(nextNode.id);
               selectedLeafNode = nextNode;
               currentSlideIdx = 0;
+              recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
               renderTree(currentBookData.tree);
               renderSlideViewer();
             } else {
@@ -6451,8 +6449,8 @@
 
         if (isTTSPlaying && selectedLeafNode && selectedLeafNode.slides) {
           if (currentSlideIdx < selectedLeafNode.slides.length - 1) {
-            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             currentSlideIdx++;
+            recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
             renderSlideViewer();
             pendingNextSlideAutoRead = true;
             pendingNextSlideIncludeTitle = false;
@@ -6471,10 +6469,10 @@
           markNodeAsCompletedAuto(selectedLeafNode);
           const nextNode = getNextSlideNode(selectedLeafNode);
           if (!selectedLeafNode.isSlideChunk && nextNode && !isChapterChanged(selectedLeafNode, nextNode)) {
-            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
             currentSlideIdx = 0;
+            recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
             renderTree(currentBookData.tree);
             renderSlideViewer();
             pendingNextSlideAutoRead = true;
@@ -6493,10 +6491,10 @@
 
           stopTTS();
           if (nextNode) {
-            recordPreviousSlideBookmark(selectedLeafNode, currentSlideIdx);
             expandAncestorsForNode(nextNode.id);
             selectedLeafNode = nextNode;
             currentSlideIdx = 0;
+            recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
             renderTree(currentBookData.tree);
             renderSlideViewer();
           } else {
