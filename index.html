@@ -3758,27 +3758,53 @@
       // 해당 줄이 속한 1차 글머리 기호 그룹(.primary-bullet-group) 또는 최상위 블록을 찾음
       const targetAnchor = el.closest('[data-scroll-anchor="true"]') || el;
 
-      // 수동 스크롤이 아닌 자동 진행(TTS / 프롬프터) 중에는 같은 1차 글머리 블록 내 하위 줄 이동 시 스크롤을 고정
-      if (!isManualScroll && lastScrolledPrimaryAnchor === targetAnchor) {
-        return;
-      }
-
       const containerRect = container.getBoundingClientRect();
       const anchorRect = targetAnchor.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
       const currentScrollTop = container.scrollTop;
+      const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
 
       const anchorTopInScroll = (anchorRect.top - containerRect.top) + currentScrollTop;
       const anchorBottomInScroll = anchorTopInScroll + anchorRect.height;
+      const elTopInScroll = (elRect.top - containerRect.top) + currentScrollTop;
+      const elBottomInScroll = elTopInScroll + elRect.height;
       const visibleTop = currentScrollTop;
       const visibleBottom = currentScrollTop + container.clientHeight;
 
-      // 수동 이동이거나, 해당 1차 글머리 블록의 상단/하단이 현재 화면 영역을 벗어난 경우에만 블록 단위로 스크롤
-      const isOutOfView = (anchorTopInScroll < visibleTop + 4) || (anchorBottomInScroll > visibleBottom - 8);
-      if (isManualScroll || isOutOfView) {
+      // 수동 이동인 경우 1차 글머리 기호의 시작 부분이 상단 여백(12px)에 오도록 이동
+      if (isManualScroll) {
         lastScrolledPrimaryAnchor = targetAnchor;
-        const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
-        // 선택한 1차 글머리 기호의 시작 부분이 상단 여백(12px) 위치에 오도록 한 번에 올림
         const desiredTop = Math.max(0, Math.min(maxScrollTop, anchorTopInScroll - 12));
+        container.scrollTo({
+          top: desiredTop,
+          behavior: "smooth"
+        });
+        return;
+      }
+
+      // 현재 읽고 있는 줄(el) 자체가 화면 영역을 벗어났는지 확인
+      const isElOutOfView = (elTopInScroll < visibleTop + 4) || (elBottomInScroll > visibleBottom - 16);
+
+      // 같은 1차 글머리 블록 내 하위 줄 이동 시에도, 읽고 있는 줄이 화면 밖으로 벗어났다면 해당 줄이 보이도록 스크롤
+      if (lastScrolledPrimaryAnchor === targetAnchor) {
+        if (isElOutOfView) {
+          const desiredTop = Math.max(0, Math.min(maxScrollTop, elTopInScroll - 16));
+          container.scrollTo({
+            top: desiredTop,
+            behavior: "smooth"
+          });
+        }
+        return;
+      }
+
+      // 새로운 1차 글머리 블록으로 이동했을 때: 블록의 상단/하단이 현재 화면을 벗어난 경우 스크롤
+      const isAnchorOutOfView = (anchorTopInScroll < visibleTop + 4) || (anchorBottomInScroll > visibleBottom - 8);
+      if (isAnchorOutOfView || isElOutOfView) {
+        lastScrolledPrimaryAnchor = targetAnchor;
+        // 블록 자체가 화면보다 크거나 현재 줄이 블록 상단에서 화면 높이 이상 떨어진 경우 현재 줄을 기준으로 맞춤
+        const elFitsWithAnchorTop = (elBottomInScroll <= anchorTopInScroll - 12 + container.clientHeight - 16);
+        const baseTop = elFitsWithAnchorTop ? (anchorTopInScroll - 12) : (elTopInScroll - 16);
+        const desiredTop = Math.max(0, Math.min(maxScrollTop, baseTop));
         container.scrollTo({
           top: desiredTop,
           behavior: "smooth"
