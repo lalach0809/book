@@ -3495,164 +3495,131 @@
 
 
     // =========================================================================
-    // 슬라이드 내용 기반 생각해볼 주제 자동 생성 기능
+    // 슬라이드 내용 기반 한 문장 핵심 정리 자동 생성 기능
     // =========================================================================
-    let currentReflectionSeed = 0;
+    function hasKoreanBatchim(word) {
+      if (!word) return false;
+      const lastChar = word.trim().slice(-1);
+      const code = lastChar.charCodeAt(0);
+      if (code >= 0xAC00 && code <= 0xD7A3) {
+        return (code - 0xAC00) % 28 !== 0;
+      }
+      return false;
+    }
 
-    function extractSlideKeyConcepts(nodeTitle, slideTitle, bodyText) {
-      const raw = bodyText || "";
-      const candidates = [];
-      const seen = new Set();
+    function appendParticle(word, withBatchim, withoutBatchim) {
+      return `${word}${hasKoreanBatchim(word) ? withBatchim : withoutBatchim}`;
+    }
 
-      const addCandidate = (term) => {
-        if (!term) return;
-        let t = term
-          .replace(/\*\*|~~|==|`/g, "")
-          .replace(/^[•\-\*\d\.\s▶▸▼▾#💡📌⚠️ℹ️🚨📝✅🔍🎯📖🌱🕊️]+/, "")
-          .replace(/[()\[\]{}"'“”‘’]/g, "")
-          .replace(/\s+/g, " ")
-          .trim();
-        // 조사·어미 꼬리 간단 정리
-        t = t.replace(/(은|는|이|가|을|를|의|에|에서|로|으로|와|과|도|만|까지|부터)$/, "").trim();
-        if (t.length < 2 || t.length > 26) return;
-        if (/^(본문|요약|핵심|정리|결론|참고|예시|내용|슬라이드)$/.test(t)) return;
-        const norm = t.toLowerCase();
-        if (seen.has(norm)) return;
-        seen.add(norm);
-        candidates.push(t);
-      };
+    function cleanSentenceFragment(raw) {
+      if (!raw) return "";
+      let t = stripMarkdownForPrompterCount(raw);
+      t = t.replace(/[()\[\]{}"'“”‘’]/g, "")
+           .replace(/\s*->\s*/g, " → ")
+           .replace(/\s+/g, " ")
+           .replace(/[.!?…]+$/g, "")
+           .trim();
+      return t;
+    }
 
-      // 1) 볼드(**...**), 하이라이트(==...==) 강조 키워드 우선 추출
-      const boldMatches = raw.matchAll(/\*\*([^*\n]{2,26})\*\*|==([^=\n]{2,26})==/g);
+    function truncatePhrase(text, maxLen = 48) {
+      const s = (text || "").trim();
+      if (s.length <= maxLen) return s;
+      const cut = s.slice(0, maxLen);
+      const lastSpace = cut.lastIndexOf(" ");
+      return (lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trim();
+    }
+
+    function generateOneSentenceSummary(node, slide) {
+      const nodeTitle = cleanSentenceFragment((node && (node.originalTitle || node.title)) || "");
+      const slideTitle = cleanSentenceFragment((slide && slide.title) || "");
+      const rawBody = (slide && slide.body) || "";
+      if (!rawBody.trim() && !slideTitle) return "";
+
+      const lines = rawBody.split(/\r?\n/).filter(l => l.trim() && !/^(\-\-\-|\*\*\*|___)$/.test(l.trim()) && !l.trim().startsWith("```"));
+      const primaryBullets = [];
+      const highlightedPhrases = [];
+      let conclusionLine = "";
+
+      // 볼드/하이라이트 핵심 키워드 수집
+      const boldMatches = rawBody.matchAll(/\*\*([^*\n]{2,36})\*\*|==([^=\n]{2,36})==/g);
       for (const m of boldMatches) {
-        addCandidate(m[1] || m[2]);
-      }
-
-      // 2) 콜론(:) 앞의 소주제/라벨 추출
-      const lines = raw.split(/\r?\n/);
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        if (/^#{1,3}\s+/.test(trimmed)) {
-          addCandidate(trimmed.replace(/^#{1,3}\s+/, ""));
-          continue;
-        }
-        const colonMatch = trimmed.match(/^[•\-\*\s]*([^:\n]{2,22}):\s+.+/);
-        if (colonMatch) {
-          addCandidate(colonMatch[1]);
+        const clean = cleanSentenceFragment(m[1] || m[2]);
+        if (clean && !highlightedPhrases.includes(clean)) {
+          highlightedPhrases.push(clean);
         }
       }
 
-      // 3) 슬라이드/목차 제목을 보조 키워드로 추가
-      if (slideTitle && slideTitle.trim()) addCandidate(slideTitle.trim());
-      if (nodeTitle && nodeTitle.trim()) addCandidate(nodeTitle.trim());
+      // 줄 단위 분석: 결론 문장 및 최상위 글머리 추출
+      lines.forEach(rawLine => {
+        const leading = rawLine.match(/^[\t ]*/)[0];
+        const isTopLevel = leading.length < 2;
+        const cleaned = cleanSentenceFragment(rawLine);
+        if (!cleaned || cleaned.length < 4) return;
 
-      // 4) 여전히 부족하면 첫 몇 개 글머리 문장의 핵심 구절 추출
-      if (candidates.length < 2) {
-        for (const line of lines) {
-          const clean = stripMarkdownForPrompterCount(line);
-          if (!clean || clean.length < 6) continue;
-          const shortChunk = clean.split(/[,;.!?→➔➜]|\s+및\s+|\s+그리고\s+/)[0].trim();
-          const words = shortChunk.split(/\s+/).filter(w => w.length >= 2);
-          if (words.length >= 2) {
-            addCandidate(words.slice(0, Math.min(3, words.length)).join(" "));
-          } else if (words.length === 1) {
-            addCandidate(words[0]);
-          }
-          if (candidates.length >= 4) break;
+        if (!conclusionLine && /^(결론|핵심|요약|정리|즉|따라서|결국)\s*[:：]?\s*/.test(cleaned)) {
+          conclusionLine = cleaned.replace(/^(결론|핵심|요약|정리)\s*[:：]\s*/, "").trim();
         }
+        if (isTopLevel) {
+          primaryBullets.push(cleaned);
+        }
+      });
+
+      const allCleanLines = lines.map(cleanSentenceFragment).filter(s => s && s.length >= 4);
+      const topic = slideTitle || nodeTitle || "";
+
+      // 1) 명시적 결론/요약 문장이 있는 경우
+      if (conclusionLine) {
+        const bodyPart = truncatePhrase(conclusionLine, 82);
+        return topic && !bodyPart.includes(topic)
+          ? `${topic}의 핵심은 '${bodyPart}'로 정리됩니다.`
+          : `${bodyPart}.`;
       }
 
-      return candidates;
+      // 2) 최상위 글머리 또는 본문 줄이 2개 이상인 경우
+      const sourceLines = primaryBullets.length >= 2 ? primaryBullets : allCleanLines;
+      if (sourceLines.length >= 2) {
+        const first = truncatePhrase(sourceLines[0].replace(/^([^:：]{2,20})[:：]\s*/, "$1 - "), 36);
+        const second = truncatePhrase(sourceLines[sourceLines.length - 1].replace(/^([^:：]{2,20})[:：]\s*/, "$1 - "), 36);
+        if (topic) {
+          return `${appendParticle(topic, "은", "는")} ${appendParticle(`'${first}'`, "과", "와")} '${second}'의 내용을 중심으로 설명합니다.`;
+        }
+        return `이 슬라이드는 ${appendParticle(`'${first}'`, "과", "와")} '${second}'의 내용을 중심으로 다룹니다.`;
+      }
+
+      // 3) 강조 키워드(볼드/하이라이트)가 2개 이상인 경우
+      if (highlightedPhrases.length >= 2) {
+        const p1 = truncatePhrase(highlightedPhrases[0], 26);
+        const p2 = truncatePhrase(highlightedPhrases[1], 26);
+        if (topic) {
+          return `${appendParticle(topic, "은", "는")} '${p1}' 및 '${p2}' 개념을 통해 핵심을 정리합니다.`;
+        }
+        return `이 슬라이드의 핵심 개념은 ${appendParticle(`'${p1}'`, "과", "와")} '${p2}'입니다.`;
+      }
+
+      // 4) 단일 문장/줄만 있는 경우
+      const single = truncatePhrase(sourceLines[0] || highlightedPhrases[0] || topic, 86);
+      if (topic && single && single !== topic && !single.includes(topic)) {
+        return `${topic}의 핵심 내용은 '${single}'입니다.`;
+      }
+      return single ? `${single}.` : "";
     }
 
-    function generateReflectionTopicsForSlide(node, slide, seed = 0) {
-      const nodeTitle = (node && (node.originalTitle || node.title)) || "";
-      const slideTitle = (slide && slide.title) || "";
-      const body = (slide && slide.body) || "";
-      if (!body.trim() && !slideTitle.trim()) return [];
-
-      const concepts = extractSlideKeyConcepts(nodeTitle, slideTitle, body);
-      const primary = concepts[0] || nodeTitle || "이 내용";
-      const secondary = concepts[1] || "";
-
-      const hasContrast = /(vs\.?|대비|반면|그러나|하지만|오히려|아닌|차이|한계)/i.test(body);
-      const hasFlow = /(→|➔|➜|\\rightarrow|때문|결과|이어지|영향|원인|과정|변화)/i.test(body);
-      const hasAction = /(해야|실천|적용|방법|훈련|습관|태도|결단|선택|노력|살아가)/i.test(body);
-
-      const pool = [];
-
-      if (secondary && primary !== secondary) {
-        pool.push(`'${primary}'와(과) '${secondary}'은(는) 서로 어떻게 연결되거나 보완된다고 생각하나요?`);
-      }
-
-      if (hasContrast) {
-        pool.push(`이 슬라이드에서 대비되는 관점 중, 평소 나의 생각이나 습관에 더 가까운 쪽은 무엇인가요?`);
-        pool.push(`'${primary}'에서 경계하거나 넘어서야 할 기존 관점은 무엇인지 한 문장으로 정리해본다면?`);
-      }
-
-      if (hasFlow) {
-        pool.push(`'${primary}'의 흐름이 나의 일상이나 현재 고민에서 반복되는 지점은 어디인가요?`);
-      }
-
-      if (hasAction) {
-        pool.push(`'${primary}'을(를) 오늘 하루 안에 가장 작게 실천해본다면 어떤 행동이 될까요?`);
-      }
-
-      pool.push(`'${primary}'에 대해 가장 동의하는 부분과, 아직 의문이 남거나 더 파고들고 싶은 부분은 무엇인가요?`);
-      pool.push(`이 슬라이드의 핵심을 주변 사람에게 30초 안에 설명한다면, 어떤 예시를 들어 말하고 싶나요?`);
-      pool.push(`'${primary}'을(를) 내 삶의 기준이나 판단에 적용할 때 가장 큰 장애물은 무엇일까요?`);
-
-      // seed 기준으로 중복 없이 최대 2개 선택
-      const uniquePool = [...new Set(pool)];
-      const picked = [];
-      const count = Math.min(2, uniquePool.length);
-      for (let i = 0; i < count; i++) {
-        picked.push(uniquePool[(seed + i) % uniquePool.length]);
-      }
-      return picked;
-    }
-
-    function buildReflectionCardHtml(node, slide, seed = 0) {
-      const topics = generateReflectionTopicsForSlide(node, slide, seed);
-      if (!topics || topics.length === 0) return "";
-
-      const itemsHtml = topics.map(q => `
-        <li class="flex items-start gap-2 text-[11px] sm:text-xs text-stone-700 leading-relaxed">
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-500 mt-[0.55em] flex-shrink-0"></span>
-          <span class="flex-1">${escapeHtml(q)}</span>
-        </li>
-      `).join("");
+    function buildSlideSummaryCardHtml(node, slide) {
+      const summary = generateOneSentenceSummary(node, slide);
+      if (!summary) return "";
 
       return `
-        <div id="slideReflectionBox" class="mt-7 p-3.5 sm:p-4 rounded-xl bg-[#f7f3eb] border border-[#e4dccb] border-l-4 border-l-amber-500 shadow-2xs space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-amber-900">
-              <i class="fa-regular fa-lightbulb text-amber-600"></i>
-              <span>생각해볼 주제</span>
-            </div>
-            <button type="button" onclick="refreshSlideReflectionTopics()" class="px-2 py-0.5 text-[10px] font-semibold text-amber-800 bg-amber-100/70 hover:bg-amber-200/80 border border-amber-200 rounded-md transition flex items-center gap-1 cursor-pointer" title="다른 질문 보기">
-              <i class="fa-solid fa-rotate text-[9px]"></i>
-              <span>다른 질문</span>
-            </button>
+        <div id="slideSummaryBox" class="mt-7 p-3.5 sm:p-4 rounded-xl bg-[#f4efe6] border border-[#e4dccb] border-l-4 border-l-emerald-600 shadow-2xs space-y-1.5">
+          <div class="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-900">
+            <i class="fa-solid fa-align-left text-emerald-600"></i>
+            <span>한 문장 정리</span>
           </div>
-          <ul class="space-y-1.5">
-            ${itemsHtml}
-          </ul>
+          <p class="text-[11px] sm:text-xs md:text-[13px] text-stone-800 font-medium leading-relaxed">
+            ${escapeHtml(summary)}
+          </p>
         </div>
       `;
-    }
-
-    function refreshSlideReflectionTopics() {
-      if (!selectedLeafNode || !selectedLeafNode.slides || !selectedLeafNode.slides[currentSlideIdx]) return;
-      currentReflectionSeed = (currentReflectionSeed + 2) % 12;
-      const box = document.getElementById("slideReflectionBox");
-      if (!box) return;
-      const temp = document.createElement("div");
-      temp.innerHTML = buildReflectionCardHtml(selectedLeafNode, selectedLeafNode.slides[currentSlideIdx], currentReflectionSeed).trim();
-      if (temp.firstChild) {
-        box.replaceWith(temp.firstChild);
-      }
     }
 
     function renderSlideViewer() {
@@ -3801,9 +3768,8 @@
 
       const contentElem = document.getElementById("slideContent");
       if (contentElem) {
-        currentReflectionSeed = currentSlideIdx % 6;
-        const reflectionCardHtml = buildReflectionCardHtml(node, cur, currentReflectionSeed);
-        contentElem.innerHTML = renderNotionFormattedText(cur.body || "") + reflectionCardHtml + completeButtonHtml + "<div class='h-4'></div>";
+        const summaryCardHtml = buildSlideSummaryCardHtml(node, cur);
+        contentElem.innerHTML = renderNotionFormattedText(cur.body || "") + summaryCardHtml + completeButtonHtml + "<div class='h-4'></div>";
         contentElem.scrollTop = 0;
         lastScrolledPrimaryAnchor = null;
       }
