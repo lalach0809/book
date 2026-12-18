@@ -5721,7 +5721,9 @@
           localStorage.removeItem("BOOK_CURRENT_USER_ID");
           userBookStatuses = {};
           bookDropdownStatusFilter = "all";
+          isPlanEditMode = false;
           updateUserLoginUI();
+          if (typeof updatePlanHeaderBadge === "function") updatePlanHeaderBadge();
           updateBookDropdownTrigger();
           if (isBookDropdownOpen) renderBookDropdownList();
           renderSlideViewer();
@@ -5761,8 +5763,10 @@
       localStorage.setItem("BOOK_CURRENT_USER_ID", CURRENT_USER_ID);
       userBookStatuses = {};
       bookDropdownStatusFilter = "all";
+      isPlanEditMode = false;
       closeModal("userLoginModal");
       updateUserLoginUI();
+      if (typeof updatePlanHeaderBadge === "function") updatePlanHeaderBadge();
 
       if (selectedGenre) {
         loadCachedUserBookStatuses(selectedGenre);
@@ -7240,7 +7244,10 @@
     const KDC_DEEP_GENRES = ["총류", "철학", "종교", "사회과학", "자연과학", "기술과학"];
     const KDC_LIGHT_GENRES = ["예술", "언어", "한국문학", "외국문학", "역사"];
 
-    const PLAN_STORAGE_KEY = "BOOK_READING_PLAN_V1";
+    const PLAN_STORAGE_KEY_PREFIX = "BOOK_READING_PLAN_V1";
+    function getPlanStorageKey() {
+      return `${PLAN_STORAGE_KEY_PREFIX}_${CURRENT_USER_ID || "guest"}`;
+    }
     let isPlanEditMode = false;
     let planToastTimer = null;
 
@@ -7284,7 +7291,7 @@
         dailyTargets: {}
       };
       try {
-        const raw = localStorage.getItem(PLAN_STORAGE_KEY);
+        const raw = localStorage.getItem(getPlanStorageKey());
         if (!raw) return fallback;
         const parsed = JSON.parse(raw);
         return {
@@ -7304,7 +7311,7 @@
 
     function saveReadingPlanState(state) {
       try {
-        localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(state));
+        localStorage.setItem(getPlanStorageKey(), JSON.stringify(state));
       } catch (e) {}
       updatePlanHeaderBadge(state);
     }
