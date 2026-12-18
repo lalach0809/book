@@ -2762,7 +2762,37 @@
       }
     }
 
-    function renderTree(treeList) {
+    function scrollSelectedTreeNodeToCenter(behavior = "smooth") {
+      const container = document.getElementById("treeContainer");
+      if (!container || !selectedLeafNode) return;
+
+      const nodeId = String(selectedLeafNode.id || "");
+      const rows = container.querySelectorAll("[data-node-id]");
+      let targetRow = null;
+      for (const r of rows) {
+        if (r.getAttribute("data-node-id") === nodeId) {
+          targetRow = r;
+          break;
+        }
+      }
+      if (!targetRow) return;
+
+      const containerRect = container.getBoundingClientRect();
+      if (containerRect.height <= 0) return;
+
+      const rowRect = targetRow.getBoundingClientRect();
+      const rowTopInScroll = (rowRect.top - containerRect.top) + container.scrollTop;
+      const targetScrollTop = rowTopInScroll - (container.clientHeight / 2) + (rowRect.height / 2);
+      const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      const clampedTop = Math.max(0, Math.min(maxScrollTop, targetScrollTop));
+
+      container.scrollTo({
+        top: clampedTop,
+        behavior: behavior
+      });
+    }
+
+    function renderTree(treeList, shouldCenterSelected = false) {
       const container = document.getElementById("treeContainer");
       if (!container) return;
       container.innerHTML = "";
@@ -2776,6 +2806,10 @@
       ul.className = "space-y-1";
       treeList.forEach(node => ul.appendChild(createNodeDOM(node, 0)));
       container.appendChild(ul);
+
+      if (shouldCenterSelected && selectedLeafNode) {
+        requestAnimationFrame(() => scrollSelectedTreeNodeToCenter("smooth"));
+      }
     }
 
     function createNodeDOM(node, depth) {
@@ -2787,6 +2821,7 @@
       const isDone = isNodeCompleted(node.id);
 
       const row = document.createElement("div");
+      row.setAttribute("data-node-id", node.id);
       row.className = `group flex items-start justify-between px-1.5 py-1 rounded-lg text-[8.4px] transition cursor-pointer select-none ${
         isSelected 
           ? `${theme.bg} border ${theme.border} font-bold ${theme.text} shadow-xs` 
@@ -2874,7 +2909,7 @@
         recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
       }
 
-      renderTree(currentBookData.tree);
+      renderTree(currentBookData.tree, true);
       renderSlideViewer();
     }
 
@@ -3719,11 +3754,12 @@
       if (dir > 0 && targetIdx >= slides.length) {
         if (nodeIdx !== -1 && nodeIdx < allNodes.length - 1) {
           selectedLeafNode = allNodes[nodeIdx + 1];
+          expandAncestorsForNode(selectedLeafNode.id);
           currentSlideIdx = 0;
           recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           prompterLineIndex = 0;
           prompterCharIndex = 0;
-          renderTree(currentBookData.tree);
+          renderTree(currentBookData.tree, true);
           renderSlideViewer();
         }
         return;
@@ -3732,11 +3768,12 @@
       if (dir < 0 && targetIdx < 0) {
         if (nodeIdx > 0) {
           selectedLeafNode = allNodes[nodeIdx - 1];
+          expandAncestorsForNode(selectedLeafNode.id);
           currentSlideIdx = Math.max(0, (selectedLeafNode.slides ? selectedLeafNode.slides.length - 1 : 0));
           recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           prompterLineIndex = 0;
           prompterCharIndex = 0;
-          renderTree(currentBookData.tree);
+          renderTree(currentBookData.tree, true);
           renderSlideViewer();
         }
       }
@@ -6477,7 +6514,7 @@
             selectedLeafNode = nextNode;
             currentSlideIdx = 0;
             recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
-            renderTree(currentBookData.tree);
+            renderTree(currentBookData.tree, true);
             renderSlideViewer();
             startReadingCurrentSlide(true);
           } else {
@@ -6487,7 +6524,7 @@
               selectedLeafNode = nextNode;
               currentSlideIdx = 0;
               recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
-              renderTree(currentBookData.tree);
+              renderTree(currentBookData.tree, true);
               renderSlideViewer();
             } else {
               renderTree(currentBookData.tree);
@@ -6588,7 +6625,7 @@
             selectedLeafNode = nextNode;
             currentSlideIdx = 0;
             recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
-            renderTree(currentBookData.tree);
+            renderTree(currentBookData.tree, true);
             renderSlideViewer();
             pendingNextSlideAutoRead = true;
             pendingNextSlideIncludeTitle = true;
@@ -6610,7 +6647,7 @@
             selectedLeafNode = nextNode;
             currentSlideIdx = 0;
             recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
-            renderTree(currentBookData.tree);
+            renderTree(currentBookData.tree, true);
             renderSlideViewer();
           } else {
             renderTree(currentBookData.tree);
@@ -7097,6 +7134,7 @@
       if (isClosed) {
         sidebar.classList.remove("-translate-x-full");
         backdrop.classList.remove("hidden");
+        setTimeout(() => scrollSelectedTreeNodeToCenter("auto"), 320);
       } else {
         sidebar.classList.add("-translate-x-full");
         backdrop.classList.add("hidden");
