@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v6)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -357,6 +357,11 @@
         <i class="fa-solid fa-magnifying-glass text-[11px]"></i>
         <span class="hidden sm:inline">도서 검색</span>
       </button>
+
+      <!-- 현재 수정 버전 배지 -->
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전">
+        v6
+      </span>
 
       <!-- 동기화 상태 배지 -->
       <span id="syncStatusBadge" class="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-stone-200/70 text-stone-600 font-semibold flex-shrink-0">
@@ -7732,9 +7737,10 @@
 
 
     // =========================================================================
-    // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 단일 책 내 4개 장 선택)
+    // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V2";
+    const APP_VERSION = "v6";
+    const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
 
@@ -7752,14 +7758,24 @@
             return {
               date: todayKey,
               bookTitle: parsed.bookTitle || "",
-              selectedPart: parsed.selectedPart || "",
-              availableParts: Array.isArray(parsed.availableParts) ? parsed.availableParts : [],
-              chapters: parsed.chapters
+              selectedBookKey: parsed.selectedBookKey || "",
+              selectedBookLabel: parsed.selectedBookLabel || "",
+              availableBooks: Array.isArray(parsed.availableBooks) ? parsed.availableBooks : [],
+              chapters: parsed.chapters,
+              allCompleted: Boolean(parsed.allCompleted)
             };
           }
         }
       } catch (e) {}
-      return { date: todayKey, bookTitle: "", selectedPart: "", availableParts: [], chapters: [] };
+      return {
+        date: todayKey,
+        bookTitle: "",
+        selectedBookKey: "",
+        selectedBookLabel: "",
+        availableBooks: [],
+        chapters: [],
+        allCompleted: false
+      };
     }
 
     function saveBibleTodayState(state) {
@@ -7805,11 +7821,14 @@
       return partial || null;
     }
 
-    async function fetchBibleRows(bookTitle) {
+    async function fetchBibleData(bookTitle) {
       const genre = "종교";
-      // 현재 열려 있는 도서가 종교 > 성경이면 바로 메모리 데이터 사용
+      // 현재 열려 있는 도서가 종교 > 성경이면 최신 메모리 데이터 및 완독 기록을 바로 사용
       if (selectedGenre === genre && currentBookData.title === bookTitle && Array.isArray(currentBookData.rows) && currentBookData.rows.length > 0) {
-        return currentBookData.rows;
+        return {
+          rows: currentBookData.rows,
+          readingProgress: cloudReadingProgress || {}
+        };
       }
 
       const localKey = `CACHE_DATA_${genre}_${bookTitle}`;
@@ -7818,7 +7837,10 @@
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
-            return parsed.data;
+            return {
+              rows: parsed.data,
+              readingProgress: parsed.readingProgress || {}
+            };
           }
         }
       } catch (e) {}
@@ -7835,7 +7857,10 @@
           const json = await fetchBookDataFromEndpoint(url, genre, bookTitle);
           if (json && Array.isArray(json.data)) {
             safeSetLocalCache(localKey, JSON.stringify(json));
-            return json.data;
+            return {
+              rows: json.data,
+              readingProgress: json.readingProgress || {}
+            };
           }
         } catch (err) {
           lastErr = err;
@@ -7844,51 +7869,38 @@
       throw lastErr || new Error("성경 도서 데이터를 불러올 수 없습니다.");
     }
 
-    function extractBibleChaptersByBook(rows) {
-      const bookMap = new Map();
-      (Array.isArray(rows) ? rows : []).forEach(r => {
-        const rawPart = preserveRawHierarchyTitle(r.part);
-        const rawChap = preserveRawHierarchyTitle(r.chapter);
-        const rawSec = preserveRawHierarchyTitle(r.section);
-        const rawSub = preserveRawHierarchyTitle(r.subsection);
-        const part = rawPart.trim() ? rawPart : "본문";
-        const chapter = rawChap.trim() ? rawChap : "";
+    function getBibleViewerCompletedNodeSet(bookTitle, readingProgressMap = null) {
+      const genre = "종교";
+      if (!bookTitle) return new Set();
 
-        if (!bookMap.has(part)) {
-          bookMap.set(part, new Map());
+      if (CURRENT_USER_ID) {
+        let progMap = readingProgressMap;
+        if (!progMap) {
+          if (selectedGenre === genre && currentBookData.title === bookTitle) {
+            progMap = cloudReadingProgress;
+          } else {
+            try {
+              const cached = localStorage.getItem(`CACHE_DATA_${genre}_${bookTitle}`);
+              if (cached) {
+                const parsed = JSON.parse(cached);
+                progMap = parsed && parsed.readingProgress ? parsed.readingProgress : {};
+              }
+            } catch (e) {}
+          }
         }
-        const chapMap = bookMap.get(part);
-        const chapKey = `${part}|||${chapter}`;
-        if (!chapMap.has(chapKey)) {
-          const label = chapter ? `${part} · ${chapter}` : part;
-          chapMap.set(chapKey, {
-            id: chapKey,
-            part: part,
-            chapter: chapter,
-            section: rawSec.trim() ? rawSec : "",
-            subsection: rawSub.trim() ? rawSub : "",
-            slideOrder: Number(r.slideOrder) || 1,
-            orderIndex: chapMap.size,
-            label: label,
-            done: false
-          });
-        }
-      });
-
-      const result = new Map();
-      for (const [part, chapMap] of bookMap.entries()) {
-        result.set(part, Array.from(chapMap.values()));
+        const userList = (progMap && progMap[CURRENT_USER_ID] && progMap[CURRENT_USER_ID][bookTitle])
+          ? progMap[CURRENT_USER_ID][bookTitle]
+          : [];
+        return new Set(Array.isArray(userList) ? userList : []);
       }
-      return result;
-    }
 
-    function pickRandomItems(arr, count) {
-      const copy = [...arr];
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
+      try {
+        const raw = localStorage.getItem(`LOCAL_PROGRESS_${genre}_${bookTitle}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed : []);
+      } catch (e) {
+        return new Set();
       }
-      return copy.slice(0, count);
     }
 
     function parseChapterSortNumber(chapterStr, fallbackIdx = 0) {
@@ -7896,9 +7908,215 @@
       return m ? parseInt(m[1], 10) : (10000 + fallbackIdx);
     }
 
-    async function ensureTodayBibleChapters(forceRepick = false, preferredPart = null) {
+    /**
+     * 성경 시트의 계층 구조를 자동 판별해 '개별 책(예: 사도행전, 요엘)' 단위로
+     * 그 안의 여러 장(1장, 2장, 3장...)을 번호순으로 정렬하고,
+     * 본문 뷰어 완독 기록(completedNodeSet)과 대조해 완독 여부를 함께 계산합니다.
+     */
+    function extractBibleUnitsByBook(rows, completedNodeSet = new Set()) {
+      const safeRows = Array.isArray(rows) ? rows : [];
+      const hasSectionLevel = safeRows.some(r => preserveRawHierarchyTitle(r.section).trim() !== "");
+
+      // 1차 순회: 본문 뷰어 트리와 동일한 기준으로 각 노드별 슬라이드 수 집계 (10장 초과 구간 분할 반영)
+      const nodeSlideCounts = new Map();
+      safeRows.forEach(r => {
+        const rawPart = preserveRawHierarchyTitle(r.part);
+        const rawChap = preserveRawHierarchyTitle(r.chapter);
+        const rawSec = preserveRawHierarchyTitle(r.section);
+        const rawSub = preserveRawHierarchyTitle(r.subsection);
+
+        const pKey = rawPart.trim() ? rawPart : "본문";
+        const chapStr = rawChap.trim() ? rawChap : "";
+        const secStr = rawSec.trim() ? rawSec : "";
+        const subStr = rawSub.trim() ? rawSub : "";
+
+        let nodeKey = "";
+        if (!chapStr && !secStr && !subStr) nodeKey = `p-${pKey}`;
+        else if (!secStr && !subStr) nodeKey = `c-${pKey}-${chapStr}`;
+        else if (!subStr) nodeKey = `s-${pKey}-${chapStr}-${secStr}`;
+        else nodeKey = `sub-${pKey}-${chapStr}-${secStr}-${subStr}`;
+
+        nodeSlideCounts.set(nodeKey, (nodeSlideCounts.get(nodeKey) || 0) + 1);
+      });
+
+      const getLeafNodeIdsForKey = (nodeKey) => {
+        const count = nodeSlideCounts.get(nodeKey) || 0;
+        if (count > SLIDE_CHUNK_SIZE) {
+          const chunks = Math.ceil(count / SLIDE_CHUNK_SIZE);
+          const ids = [];
+          for (let i = 1; i <= chunks; i++) {
+            ids.push(`${nodeKey}__chunk_${i}`);
+          }
+          return ids;
+        }
+        return count > 0 ? [nodeKey] : [];
+      };
+
+      // 2차 순회: 책별 장 목록 및 각 장에 속한 본문 뷰어 노드 키 수집
+      const bookMap = new Map();
+      safeRows.forEach(r => {
+        const rawPart = preserveRawHierarchyTitle(r.part);
+        const rawChap = preserveRawHierarchyTitle(r.chapter);
+        const rawSec = preserveRawHierarchyTitle(r.section);
+        const rawSub = preserveRawHierarchyTitle(r.subsection);
+
+        const part = rawPart.trim() ? rawPart : "본문";
+        const chapter = rawChap.trim() ? rawChap : "";
+        const section = rawSec.trim() ? rawSec : "";
+        const subsection = rawSub.trim() ? rawSub : "";
+
+        let nodeKey = "";
+        if (!chapter && !section && !subsection) nodeKey = `p-${part}`;
+        else if (!section && !subsection) nodeKey = `c-${part}-${chapter}`;
+        else if (!subsection) nodeKey = `s-${part}-${chapter}-${section}`;
+        else nodeKey = `sub-${part}-${chapter}-${section}-${subsection}`;
+
+        // 3단계 구조(구약성경/신약성경 > 책명 > 1장, 2장...)이면 book = part+chapter, unit = section
+        // 2단계 구조(책명 > 1장, 2장...)이면 book = part, unit = chapter
+        const isThreeLevel = hasSectionLevel && chapter !== "";
+        const bookKey = isThreeLevel ? `${part}|||${chapter}` : `${part}`;
+        const bookLabel = isThreeLevel ? chapter : part;
+        const unitName = isThreeLevel ? (section || chapter) : (chapter || part);
+        const unitKey = isThreeLevel ? `${part}|||${chapter}|||${section}` : `${part}|||${chapter}`;
+
+        if (!bookMap.has(bookKey)) {
+          bookMap.set(bookKey, {
+            key: bookKey,
+            label: bookLabel,
+            part: part,
+            chapter: isThreeLevel ? chapter : "",
+            units: new Map()
+          });
+        }
+
+        const bookEntry = bookMap.get(bookKey);
+        if (!bookEntry.units.has(unitKey)) {
+          const displayLabel = isThreeLevel
+            ? (section ? `${chapter} · ${section}` : chapter)
+            : (chapter ? `${part} · ${chapter}` : part);
+
+          bookEntry.units.set(unitKey, {
+            id: unitKey,
+            bookKey: bookKey,
+            bookLabel: bookLabel,
+            part: part,
+            chapter: chapter,
+            section: section,
+            subsection: subsection,
+            displayTitle: unitName,
+            slideOrder: Number(r.slideOrder) || 1,
+            orderIndex: bookEntry.units.size,
+            label: displayLabel,
+            nodeKeys: new Set(),
+            done: false
+          });
+        }
+        bookEntry.units.get(unitKey).nodeKeys.add(nodeKey);
+      });
+
+      const result = new Map();
+      for (const [bookKey, entry] of bookMap.entries()) {
+        const sortedChapters = Array.from(entry.units.values())
+          .map(u => {
+            const leafIds = [];
+            u.nodeKeys.forEach(nk => {
+              getLeafNodeIdsForKey(nk).forEach(id => leafIds.push(id));
+            });
+            const isViewerCompleted = leafIds.length > 0 && leafIds.every(id => completedNodeSet.has(id));
+            return {
+              id: u.id,
+              bookKey: u.bookKey,
+              bookLabel: u.bookLabel,
+              part: u.part,
+              chapter: u.chapter,
+              section: u.section,
+              subsection: u.subsection,
+              displayTitle: u.displayTitle,
+              slideOrder: u.slideOrder,
+              orderIndex: u.orderIndex,
+              label: u.label,
+              leafNodeIds: leafIds,
+              viewerCompleted: isViewerCompleted,
+              done: false
+            };
+          })
+          .sort((a, b) => {
+            const numA = parseChapterSortNumber(a.displayTitle, a.orderIndex);
+            const numB = parseChapterSortNumber(b.displayTitle, b.orderIndex);
+            if (numA !== numB) return numA - numB;
+            return (a.orderIndex || 0) - (b.orderIndex || 0);
+          });
+
+        const unreadChapters = sortedChapters.filter(ch => !ch.viewerCompleted);
+
+        result.set(bookKey, {
+          key: entry.key,
+          label: entry.label,
+          part: entry.part,
+          chapter: entry.chapter,
+          chapters: sortedChapters,
+          unreadChapters: unreadChapters
+        });
+      }
+      return result;
+    }
+
+    /**
+     * 본문 뷰어에서 완독 처리된 장을 제외하고, 선택된 책의 가장 앞선 미완독 장(새 책은 1장)부터 순차적으로 4개 장을 선택합니다.
+     * - 해당 책의 남은 미완독 장이 4장 이상이면: 가장 앞선 미완독 장부터 4장 선택
+     * - 4장 미만이면: 해당 책의 남은 미완독 장을 모두 담고, 부족한 장 수만큼 다음 책(들)의 앞 미완독 장(1장~)부터 순차 추가
+     */
+    function pickSequentialBibleChapters(allBookEntries, targetBookIdx, targetCount = 4) {
+      if (!Array.isArray(allBookEntries) || allBookEntries.length === 0 || targetBookIdx < 0) {
+        return [];
+      }
+      const targetBook = allBookEntries[targetBookIdx];
+      const bookUnread = Array.isArray(targetBook.unreadChapters) ? targetBook.unreadChapters : [];
+
+      if (bookUnread.length >= targetCount) {
+        return bookUnread.slice(0, targetCount).map(ch => ({ ...ch, done: false }));
+      }
+
+      const picked = bookUnread.map(ch => ({ ...ch, done: false }));
+      const totalBooks = allBookEntries.length;
+      for (let offset = 1; offset < totalBooks && picked.length < targetCount; offset++) {
+        const nextBook = allBookEntries[(targetBookIdx + offset) % totalBooks];
+        const nextUnread = Array.isArray(nextBook.unreadChapters) ? nextBook.unreadChapters : [];
+        for (const ch of nextUnread) {
+          if (picked.length >= targetCount) break;
+          picked.push({ ...ch, done: false });
+        }
+      }
+      return picked;
+    }
+
+    function syncExistingBibleChaptersWithViewer(state) {
+      if (!state || !state.bookTitle || !Array.isArray(state.chapters) || state.chapters.length === 0) {
+        return state;
+      }
+      const completedSet = getBibleViewerCompletedNodeSet(state.bookTitle);
+      if (completedSet.size === 0) return state;
+
+      let changed = false;
+      state.chapters.forEach(ch => {
+        if (Array.isArray(ch.leafNodeIds) && ch.leafNodeIds.length > 0) {
+          const viewerDone = ch.leafNodeIds.every(id => completedSet.has(id));
+          if (viewerDone && !ch.done) {
+            ch.done = true;
+            changed = true;
+          }
+        }
+      });
+      if (changed) {
+        saveBibleTodayState(state);
+      }
+      return state;
+    }
+
+    async function ensureTodayBibleChapters(forceRepick = false, preferredBookKey = null) {
       const existing = getBibleTodayState();
-      if (!forceRepick && existing.chapters.length > 0 && existing.bookTitle && existing.selectedPart) {
+      if (!forceRepick && existing.chapters.length > 0 && existing.bookTitle && existing.selectedBookKey) {
+        syncExistingBibleChaptersWithViewer(existing);
         return existing;
       }
       if (isBibleLoading) return existing;
@@ -7914,45 +8132,77 @@
         if (!bibleTitle) {
           throw new Error("분류 체계 [종교] 안에서 '성경' 도서를 찾을 수 없습니다.");
         }
-        const rows = await fetchBibleRows(bibleTitle);
-        const byBook = extractBibleChaptersByBook(rows);
-        const allParts = Array.from(byBook.keys());
-        if (allParts.length === 0) {
+        const bibleData = await fetchBibleData(bibleTitle);
+        const completedSet = getBibleViewerCompletedNodeSet(bibleTitle, bibleData.readingProgress);
+        const byBook = extractBibleUnitsByBook(bibleData.rows, completedSet);
+        const allBookEntries = Array.from(byBook.values()).filter(b => b.chapters.length > 0);
+        if (allBookEntries.length === 0) {
           throw new Error(`'${bibleTitle}' 도서에 등록된 책/장(목차) 데이터가 없습니다.`);
         }
 
-        // 우선순위: 사용자가 직접 선택한 책 -> 기존 선택된 책 -> 4개 이상의 장이 있는 책 중 무작위 -> 전체 중 무작위
-        let targetPart = "";
-        if (preferredPart && byBook.has(preferredPart)) {
-          targetPart = preferredPart;
-        } else if (existing.selectedPart && byBook.has(existing.selectedPart)) {
-          targetPart = existing.selectedPart;
-        } else {
-          const booksWithFourOrMore = allParts.filter(p => (byBook.get(p) || []).length >= 4);
-          const candidatePool = booksWithFourOrMore.length > 0 ? booksWithFourOrMore : allParts;
-          targetPart = candidatePool[Math.floor(Math.random() * candidatePool.length)];
+        const availableBooks = allBookEntries.map(b => ({
+          key: b.key,
+          label: b.label,
+          unreadCount: b.unreadChapters.length,
+          totalCount: b.chapters.length
+        }));
+
+        const unreadBookIndices = allBookEntries
+          .map((b, i) => ({ b, i }))
+          .filter(x => x.b.unreadChapters.length > 0)
+          .map(x => x.i);
+
+        if (unreadBookIndices.length === 0) {
+          const allDoneState = {
+            date: getTodayDateKey(),
+            bookTitle: bibleTitle,
+            selectedBookKey: allBookEntries[0].key,
+            selectedBookLabel: allBookEntries[0].label,
+            availableBooks: availableBooks,
+            chapters: [],
+            allCompleted: true
+          };
+          saveBibleTodayState(allDoneState);
+          return allDoneState;
         }
 
-        const chaptersInBook = byBook.get(targetPart) || [];
-        if (chaptersInBook.length === 0) {
-          throw new Error(`'${targetPart}' 책에 등록된 장(목차) 데이터가 없습니다.`);
+        let targetBookIdx = -1;
+        if (preferredBookKey && byBook.has(preferredBookKey)) {
+          const prefIdx = allBookEntries.findIndex(b => b.key === preferredBookKey);
+          if (prefIdx !== -1 && allBookEntries[prefIdx].unreadChapters.length > 0) {
+            targetBookIdx = prefIdx;
+          }
+        } else if (forceRepick && existing.selectedBookKey && byBook.has(existing.selectedBookKey)) {
+          const curIdx = allBookEntries.findIndex(b => b.key === existing.selectedBookKey);
+          // '다시 뽑기' 시 아직 완독되지 않은 다른 책을 선택하여 1장(또는 첫 미완독 장)부터 시작
+          const otherUnreadIndices = unreadBookIndices.filter(i => i !== curIdx);
+          if (otherUnreadIndices.length > 0) {
+            targetBookIdx = otherUnreadIndices[Math.floor(Math.random() * otherUnreadIndices.length)];
+          } else {
+            targetBookIdx = unreadBookIndices[0];
+          }
+        } else if (existing.selectedBookKey && byBook.has(existing.selectedBookKey)) {
+          const curIdx = allBookEntries.findIndex(b => b.key === existing.selectedBookKey);
+          if (curIdx !== -1 && allBookEntries[curIdx].unreadChapters.length > 0) {
+            targetBookIdx = curIdx;
+          }
         }
 
-        // 선택한 책 내부의 여러 장(1장, 2장, 3장...) 가운데 최대 4개의 장만 선택 후 장 순서대로 정렬
-        const picked = pickRandomItems(chaptersInBook, Math.min(4, chaptersInBook.length))
-          .sort((a, b) => {
-            const numA = parseChapterSortNumber(a.chapter, a.orderIndex);
-            const numB = parseChapterSortNumber(b.chapter, b.orderIndex);
-            if (numA !== numB) return numA - numB;
-            return (a.orderIndex || 0) - (b.orderIndex || 0);
-          });
+        if (targetBookIdx < 0) {
+          targetBookIdx = unreadBookIndices[Math.floor(Math.random() * unreadBookIndices.length)];
+        }
+
+        const targetBook = allBookEntries[targetBookIdx];
+        const picked = pickSequentialBibleChapters(allBookEntries, targetBookIdx, 4);
 
         const nextState = {
           date: getTodayDateKey(),
           bookTitle: bibleTitle,
-          selectedPart: targetPart,
-          availableParts: allParts,
-          chapters: picked
+          selectedBookKey: targetBook.key,
+          selectedBookLabel: targetBook.label,
+          availableBooks: availableBooks,
+          chapters: picked,
+          allCompleted: false
         };
         saveBibleTodayState(nextState);
         return nextState;
@@ -7968,13 +8218,12 @@
     }
 
     function repickTodayBibleChapters() {
-      const existing = getBibleTodayState();
-      ensureTodayBibleChapters(true, existing.selectedPart || null);
+      ensureTodayBibleChapters(true, null);
     }
 
-    function onBiblePartChange(nextPart) {
-      if (!nextPart) return;
-      ensureTodayBibleChapters(true, nextPart);
+    function onBibleBookChange(nextBookKey) {
+      if (!nextBookKey) return;
+      ensureTodayBibleChapters(true, nextBookKey);
     }
 
     function toggleBibleChapterDone(idx) {
@@ -8018,28 +8267,39 @@
       const state = getBibleTodayState();
       const doneCount = state.chapters.filter(c => c.done).length;
       const totalCount = state.chapters.length;
-      const parts = Array.isArray(state.availableParts) ? state.availableParts : [];
+      const books = Array.isArray(state.availableBooks) ? state.availableBooks : [];
+      const distinctBooks = new Set(state.chapters.map(ch => ch.bookKey || ch.bookLabel || ch.chapter || ch.part));
+      const hasAddedOtherBook = distinctBooks.size > 1;
 
-      let partSelectHtml = "";
-      if (parts.length > 0) {
-        partSelectHtml = `
-          <select onchange="onBiblePartChange(this.value)" ${isBibleLoading ? "disabled" : ""}
-            class="bg-white border border-amber-300 text-amber-950 rounded-lg px-2 py-0.5 text-[10px] font-bold focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[130px] truncate cursor-pointer"
-            title="4개 장을 뽑을 성경 책 선택">
-            ${parts.map(p => `<option value="${escapeHtml(p)}" ${p === state.selectedPart ? "selected" : ""}>${escapeHtml(p)}</option>`).join("")}
+      let bookSelectHtml = "";
+      if (books.length > 0) {
+        bookSelectHtml = `
+          <select onchange="onBibleBookChange(this.value)" ${isBibleLoading ? "disabled" : ""}
+            class="bg-white border border-amber-300 text-amber-950 rounded-lg px-2 py-0.5 text-[10px] font-bold focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[155px] truncate cursor-pointer"
+            title="미완독 순차 4개 장을 뽑을 성경 책 선택">
+            ${books.map(b => {
+              const isDoneBook = typeof b.unreadCount === "number" && b.unreadCount === 0;
+              const suffix = isDoneBook ? " (완독)" : "";
+              return `<option value="${escapeHtml(b.key)}" ${b.key === state.selectedBookKey ? "selected" : ""} ${isDoneBook ? "disabled" : ""}>${escapeHtml(b.label)}${suffix}</option>`;
+            }).join("")}
           </select>
         `;
-      } else if (state.selectedPart) {
-        partSelectHtml = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 text-amber-900 border border-amber-200 font-bold flex-shrink-0">${escapeHtml(state.selectedPart)}</span>`;
+      } else if (state.selectedBookLabel) {
+        bookSelectHtml = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 text-amber-900 border border-amber-200 font-bold flex-shrink-0">${escapeHtml(state.selectedBookLabel)}</span>`;
       }
 
       let innerHtml = "";
       if (isBibleLoading) {
-        innerHtml = `<div class="py-3 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>${escapeHtml(state.selectedPart || "성경")} 내에서 오늘 읽을 4개 장을 뽑는 중입니다...</div>`;
+        innerHtml = `<div class="py-3 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>본문 뷰어 완독 장을 제외하고 순차 4개 장을 뽑는 중입니다...</div>`;
       } else if (bibleLoadError) {
         innerHtml = `<div class="py-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 flex items-center justify-between gap-2">
           <span><i class="fa-solid fa-triangle-exclamation mr-1"></i>${escapeHtml(bibleLoadError)}</span>
           <button type="button" onclick="repickTodayBibleChapters()" class="px-2 py-0.5 bg-white border border-rose-300 rounded text-[10px] font-bold hover:bg-rose-100 flex-shrink-0">재시도</button>
+        </div>`;
+      } else if (state.allCompleted) {
+        innerHtml = `<div class="py-2.5 px-3 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg font-bold flex items-center gap-2">
+          <i class="fa-solid fa-trophy text-amber-500"></i>
+          <span>성경의 모든 장을 본문 뷰어에서 완독하셨습니다!</span>
         </div>`;
       } else if (totalCount === 0) {
         innerHtml = `<div class="py-2 text-[11px] text-amber-800 flex items-center justify-between gap-2">
@@ -8049,7 +8309,9 @@
       } else {
         innerHtml = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           ${state.chapters.map((ch, idx) => {
-            const chapterDisplay = ch.chapter ? ch.chapter : ch.label;
+            const chapterDisplay = hasAddedOtherBook
+              ? (ch.label || ch.displayTitle || ch.section || ch.chapter)
+              : (ch.displayTitle || ch.section || ch.chapter || ch.label);
             return `
             <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition ${
               ch.done ? "bg-emerald-50 border-emerald-200" : "bg-white border-amber-200/80"
@@ -8077,12 +8339,13 @@
             <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
               <i class="fa-solid fa-book-bible text-amber-700"></i>
               <span class="font-bold text-amber-950 text-xs truncate">오늘의 성경 ${totalCount > 0 ? totalCount : 4}장</span>
-              ${partSelectHtml}
+              ${bookSelectHtml}
+              ${hasAddedOtherBook ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-bold flex-shrink-0">+다음 책 추가</span>` : ""}
               ${totalCount > 0 ? `<span class="text-[10px] font-bold text-emerald-700 flex-shrink-0">${doneCount}/${totalCount}</span>` : ""}
             </div>
             <button type="button" onclick="repickTodayBibleChapters()" ${isBibleLoading ? "disabled" : ""}
               class="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer"
-              title="현재 선택된 책 내에서 4개 장을 다시 뽑습니다">
+              title="본문 뷰어 완독 장을 제외하고 순차 4개 장을 다시 뽑습니다">
               <i class="fa-solid fa-shuffle text-[9px]"></i> 다시 뽑기
             </button>
           </div>
