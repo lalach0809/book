@@ -6012,6 +6012,8 @@
       t = t.replace(/(^|[^A-Za-z])vs\.?(?=$|[^A-Za-z])/gi, "$1 대 ");
 
       t = t.replace(/```[\s\S]*?```/g, " ");
+      // 한글(한문) 등 괄호 안 한자(한문) 제거
+      t = t.replace(/[（(][^()（）]*[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF][^()（）]*[）)]/g, " ");
       t = t.replace(/[()（）]/g, " ");
       t = t.replace(/\[[^\]]*\]/g, " ");
       t = t.replace(/%/g, " 퍼센트 ");
@@ -6054,6 +6056,14 @@
       });
 
       t = t.replace(/\d+/g, (match) => convertNumberToSinoKorean(match));
+
+      // 단독 영어 단어는 제거하고, 한글 또는 숫자와 결합된 알파벳만 유지
+      t = t.replace(/[A-Za-z]+(?:'[A-Za-z]+)*/g, (match, offset, str) => {
+        const prev = offset > 0 ? str[offset - 1] : "";
+        const next = offset + match.length < str.length ? str[offset + match.length] : "";
+        const isAttached = /[가-힣ㄱ-ㅎㅏ-ㅣ0-9]/.test(prev) || /[가-힣ㄱ-ㅎㅏ-ㅣ0-9]/.test(next);
+        return isAttached ? match : " ";
+      });
       t = t.replace(/\s+/g, " ");
       return t.trim();
     }
@@ -6465,8 +6475,7 @@
       if (titleToRead) {
         const titleLangSegs = splitTextByLanguage(titleToRead);
         titleLangSegs.forEach(s => {
-          if (s.lang === "en-US") return; // 영어 단어는 TTS 읽기 제외
-          segments.push({
+                    segments.push({
             lang: s.lang,
             text: s.text,
             lineTarget: hasVisibleCustomTitle ? 'title' : null
@@ -6490,8 +6499,7 @@
         if (cleanedLine) {
           const langSegs = splitTextByLanguage(cleanedLine);
           langSegs.forEach(s => {
-            if (s.lang === "en-US") return; // 영어 단어는 TTS 읽기 제외
-            segments.push({
+                        segments.push({
               lang: s.lang,
               text: s.text,
               lineTarget: lineIdx
