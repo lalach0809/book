@@ -242,7 +242,7 @@
     /* 갤럭시 Z 폴드 5 커버(접은) 디스플레이 (CSS 폭 약 344~373px) 및 일반 스마트폰 세로 최적화 */
     @media (max-width: 480px) {
       #bookSlideCard {
-        padding: 1rem 0.9rem !important;
+        padding: 0.65rem 0.6rem !important;
       }
       #slideContent {
         font-size: 1.05rem !important; /* 16.8px */
@@ -290,7 +290,7 @@
 <body class="bg-[#efece6] text-stone-800 h-screen flex flex-col overflow-hidden select-none md:select-auto">
 
   <!-- 2열 분리 상단 헤더 -->
-  <header class="bg-[#faf8f5] border-b border-[#e2dcd0] px-3 py-2 flex flex-col gap-2 shadow-xs z-30 flex-shrink-0">
+  <header class="bg-[#faf8f5] border-b border-[#e2dcd0] px-2 py-1 flex flex-col gap-1 shadow-xs z-30 flex-shrink-0">
     
     <!-- 1열: 분류체계 선택 + 워크시트(도서) 선택 + 도서 통합 검색 버튼 -->
     <div class="flex items-center gap-1.5 w-full">
@@ -438,10 +438,10 @@
     <div id="mobileBackdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-stone-900/40 backdrop-blur-xs z-40 hidden lg:hidden transition-opacity"></div>
 
     <!-- 좌측 목차 트리 사이드바 -->
-    <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 w-[72vw] max-w-[270px] sm:w-[250px] md:w-[260px] lg:w-[260px] bg-[#faf8f5] border-r border-[#e2dcd0] flex flex-col z-50 lg:z-10 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex-shrink-0">
+    <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 w-[70vw] max-w-[240px] sm:w-[220px] md:w-[210px] lg:w-[205px] bg-[#faf8f5] border-r border-[#e2dcd0] flex flex-col z-50 lg:z-10 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex-shrink-0">
       
       <!-- 상단 컨트롤 영역 -->
-      <div class="p-2.5 border-b border-[#e2dcd0] bg-[#f4f1ea] space-y-2 flex-shrink-0">
+      <div class="p-2 border-b border-[#e2dcd0] bg-[#f4f1ea] space-y-1.5 flex-shrink-0">
         <div class="flex items-center justify-between gap-1">
           <div class="flex items-center gap-1 text-[11px] font-bold text-stone-800 whitespace-nowrap">
             <i class="fa-solid fa-folder-tree text-emerald-700"></i>
@@ -463,10 +463,10 @@
       </div>
 
       <!-- 목차 트리 컨테이너 -->
-      <div id="treeContainer" class="flex-1 overflow-y-auto p-2.5 space-y-1 custom-scrollbar"></div>
+      <div id="treeContainer" class="flex-1 overflow-y-auto p-1.5 space-y-0.5 custom-scrollbar"></div>
 
       <!-- 하단 범례 바 -->
-      <div class="p-2.5 bg-[#f4f1ea] border-t border-[#e2dcd0] text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-1 flex-shrink-0 font-medium">
+      <div class="px-2 py-1.5 bg-[#f4f1ea] border-t border-[#e2dcd0] text-[10px] text-stone-600 flex flex-wrap items-center justify-between gap-1 flex-shrink-0 font-medium">
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-purple-600 inline-block"></span>편</span>
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-blue-600 inline-block"></span>장</span>
         <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-teal-600 inline-block"></span>절</span>
@@ -478,7 +478,7 @@
     <!-- 우측 슬라이드 뷰어 영역 -->
     <main class="flex-1 flex flex-col bg-[#efece6] overflow-hidden relative min-w-0">
       
-      <div class="bg-[#faf8f5] border-b border-[#e2dcd0] px-3 md:px-6 py-1.5 flex items-center justify-between flex-shrink-0">
+      <div class="bg-[#faf8f5] border-b border-[#e2dcd0] px-2 md:px-3 py-1 flex items-center justify-between flex-shrink-0">
         <div id="breadcrumbContainer" class="flex items-center gap-1 text-[11px] sm:text-xs text-stone-500 font-medium overflow-x-auto whitespace-nowrap pr-2">
           <span>도서 분야를 선택해주세요.</span>
         </div>
@@ -490,9 +490,9 @@
         </div>
       </div>
 
-      <div id="slideTouchArea" class="flex-1 flex flex-col p-2.5 sm:p-4 md:p-6 overflow-hidden">
+      <div id="slideTouchArea" class="flex-1 flex flex-col p-1 sm:p-1.5 md:p-2 overflow-hidden">
         
-        <div class="flex items-center justify-between mb-2 sm:mb-3 flex-shrink-0">
+        <div class="flex items-center justify-between mb-1 sm:mb-1.5 flex-shrink-0">
           <div class="flex items-center gap-1.5 min-w-0 mr-1.5">
             <span id="headerTypeIcon" class="w-6 h-6 sm:w-7 sm:h-7 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 bg-stone-200/70 text-stone-600">
               <i class="fa-solid fa-bookmark"></i>
@@ -553,14 +553,14 @@
         </div>
 
         <!-- 슬라이드 본문 카드 -->
-        <div class="flex-1 flex items-center gap-2 sm:gap-3.5 md:gap-4 min-h-0 relative">
-          <button id="prevBtn" onclick="navigateSlide(-1)" class="hidden lg:flex w-10 h-16 bg-[#faf8f5] hover:bg-stone-800 text-stone-500 hover:text-white rounded-xl shadow-xs border border-[#dcd5c7] items-center justify-center transition disabled:opacity-30 disabled:pointer-events-none group flex-shrink-0" disabled>
+        <div class="flex-1 flex items-center gap-1 sm:gap-1.5 md:gap-2 min-h-0 relative">
+          <button id="prevBtn" onclick="navigateSlide(-1)" class="hidden lg:flex w-7 h-14 bg-[#faf8f5] hover:bg-stone-800 text-stone-500 hover:text-white rounded-lg shadow-xs border border-[#dcd5c7] items-center justify-center transition disabled:opacity-30 disabled:pointer-events-none group flex-shrink-0" disabled>
             <i class="fa-solid fa-chevron-left text-lg group-hover:-translate-x-0.5 transition-transform"></i>
           </button>
 
-          <div id="bookSlideCard" class="book-slide-card flex-1 h-full rounded-xl md:rounded-2xl p-4 sm:p-6 md:p-8 flex flex-col justify-between overflow-hidden relative">
+          <div id="bookSlideCard" class="book-slide-card flex-1 h-full rounded-xl md:rounded-2xl p-2.5 sm:p-3.5 md:p-4 flex flex-col justify-between overflow-hidden relative">
             <!-- 프롬프터 안내 및 컨트롤 배너 -->
-            <div id="prompterGuideBanner" class="hidden flex-shrink-0 mb-2 pb-1.5 border-b border-[#e5dec9] text-stone-500 text-[11px] font-normal flex flex-wrap items-center justify-between gap-2">
+            <div id="prompterGuideBanner" class="hidden flex-shrink-0 mb-1 pb-1 border-b border-[#e5dec9] text-stone-500 text-[11px] font-normal flex flex-wrap items-center justify-between gap-2">
               <span id="prompterGuideText" class="truncate">Space(PC) · 화면 클릭(안드로이드): 일시정지/재개</span>
 
               <div class="flex items-center gap-2 flex-shrink-0 text-[10px] text-stone-500">
@@ -580,7 +580,7 @@
               </div>
             </div>
 
-            <div id="slideHeaderContainer" class="flex-shrink-0 border-b border-[#e5dec9] pb-2 mb-2.5 hidden">
+            <div id="slideHeaderContainer" class="flex-shrink-0 border-b border-[#e5dec9] pb-1.5 mb-1.5 hidden">
               <div class="flex items-center gap-1.5 mb-1">
                 <span id="slideTagBadge" class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded border">
                   #1
@@ -605,7 +605,7 @@
               <textarea id="slideEditTextArea" class="flex-1 w-full p-3 bg-white border border-emerald-300 focus:border-emerald-500 rounded-lg text-xs sm:text-sm text-stone-800 leading-relaxed font-mono resize-none focus:outline-none focus:ring-2 focus:ring-emerald-200 custom-scrollbar shadow-inner" placeholder="내용을 입력하세요."></textarea>
             </div>
 
-            <div class="flex-shrink-0 pt-2.5 mt-1 border-t border-[#e5dec9] flex items-center justify-between">
+            <div class="flex-shrink-0 pt-1.5 mt-0.5 border-t border-[#e5dec9] flex items-center justify-between">
               <button id="mobilePrevBtn" onclick="navigateSlide(-1)" class="lg:hidden px-3 py-1 bg-[#f0ebe1] hover:bg-[#e5dec9] text-stone-700 rounded-lg text-[11px] font-bold disabled:opacity-30 transition flex items-center gap-1" disabled>
                 <i class="fa-solid fa-chevron-left text-[9px]"></i> 이전
               </button>
@@ -620,7 +620,7 @@
             </div>
           </div>
 
-          <button id="nextBtn" onclick="navigateSlide(1)" class="hidden lg:flex w-10 h-16 bg-[#faf8f5] hover:bg-stone-800 text-stone-500 hover:text-white rounded-xl shadow-xs border border-[#dcd5c7] items-center justify-center transition disabled:opacity-30 disabled:pointer-events-none group flex-shrink-0" disabled>
+          <button id="nextBtn" onclick="navigateSlide(1)" class="hidden lg:flex w-7 h-14 bg-[#faf8f5] hover:bg-stone-800 text-stone-500 hover:text-white rounded-lg shadow-xs border border-[#dcd5c7] items-center justify-center transition disabled:opacity-30 disabled:pointer-events-none group flex-shrink-0" disabled>
             <i class="fa-solid fa-chevron-right text-lg group-hover:translate-x-0.5 transition-transform"></i>
           </button>
         </div>
@@ -7732,9 +7732,9 @@
 
 
     // =========================================================================
-    // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경)
+    // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 단일 책 내 4개 장 선택)
     // =========================================================================
-    const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V1";
+    const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V2";
     let isBibleLoading = false;
     let bibleLoadError = "";
 
@@ -7749,11 +7749,17 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && parsed.date === todayKey && Array.isArray(parsed.chapters)) {
-            return parsed;
+            return {
+              date: todayKey,
+              bookTitle: parsed.bookTitle || "",
+              selectedPart: parsed.selectedPart || "",
+              availableParts: Array.isArray(parsed.availableParts) ? parsed.availableParts : [],
+              chapters: parsed.chapters
+            };
           }
         }
       } catch (e) {}
-      return { date: todayKey, bookTitle: "", chapters: [] };
+      return { date: todayKey, bookTitle: "", selectedPart: "", availableParts: [], chapters: [] };
     }
 
     function saveBibleTodayState(state) {
@@ -7838,8 +7844,8 @@
       throw lastErr || new Error("성경 도서 데이터를 불러올 수 없습니다.");
     }
 
-    function extractUniqueBibleChapters(rows) {
-      const map = new Map();
+    function extractBibleChaptersByBook(rows) {
+      const bookMap = new Map();
       (Array.isArray(rows) ? rows : []).forEach(r => {
         const rawPart = preserveRawHierarchyTitle(r.part);
         const rawChap = preserveRawHierarchyTitle(r.chapter);
@@ -7847,22 +7853,33 @@
         const rawSub = preserveRawHierarchyTitle(r.subsection);
         const part = rawPart.trim() ? rawPart : "본문";
         const chapter = rawChap.trim() ? rawChap : "";
-        const key = `${part}|||${chapter}`;
-        if (!map.has(key)) {
+
+        if (!bookMap.has(part)) {
+          bookMap.set(part, new Map());
+        }
+        const chapMap = bookMap.get(part);
+        const chapKey = `${part}|||${chapter}`;
+        if (!chapMap.has(chapKey)) {
           const label = chapter ? `${part} · ${chapter}` : part;
-          map.set(key, {
-            id: key,
+          chapMap.set(chapKey, {
+            id: chapKey,
             part: part,
             chapter: chapter,
             section: rawSec.trim() ? rawSec : "",
             subsection: rawSub.trim() ? rawSub : "",
             slideOrder: Number(r.slideOrder) || 1,
+            orderIndex: chapMap.size,
             label: label,
             done: false
           });
         }
       });
-      return Array.from(map.values());
+
+      const result = new Map();
+      for (const [part, chapMap] of bookMap.entries()) {
+        result.set(part, Array.from(chapMap.values()));
+      }
+      return result;
     }
 
     function pickRandomItems(arr, count) {
@@ -7874,9 +7891,14 @@
       return copy.slice(0, count);
     }
 
-    async function ensureTodayBibleChapters(forceRepick = false) {
+    function parseChapterSortNumber(chapterStr, fallbackIdx = 0) {
+      const m = String(chapterStr || "").match(/(\d+)/);
+      return m ? parseInt(m[1], 10) : (10000 + fallbackIdx);
+    }
+
+    async function ensureTodayBibleChapters(forceRepick = false, preferredPart = null) {
       const existing = getBibleTodayState();
-      if (!forceRepick && existing.chapters.length > 0 && existing.bookTitle) {
+      if (!forceRepick && existing.chapters.length > 0 && existing.bookTitle && existing.selectedPart) {
         return existing;
       }
       if (isBibleLoading) return existing;
@@ -7893,14 +7915,43 @@
           throw new Error("분류 체계 [종교] 안에서 '성경' 도서를 찾을 수 없습니다.");
         }
         const rows = await fetchBibleRows(bibleTitle);
-        const allChapters = extractUniqueBibleChapters(rows);
-        if (allChapters.length === 0) {
-          throw new Error(`'${bibleTitle}' 도서에 등록된 장(목차) 데이터가 없습니다.`);
+        const byBook = extractBibleChaptersByBook(rows);
+        const allParts = Array.from(byBook.keys());
+        if (allParts.length === 0) {
+          throw new Error(`'${bibleTitle}' 도서에 등록된 책/장(목차) 데이터가 없습니다.`);
         }
-        const picked = pickRandomItems(allChapters, Math.min(4, allChapters.length));
+
+        // 우선순위: 사용자가 직접 선택한 책 -> 기존 선택된 책 -> 4개 이상의 장이 있는 책 중 무작위 -> 전체 중 무작위
+        let targetPart = "";
+        if (preferredPart && byBook.has(preferredPart)) {
+          targetPart = preferredPart;
+        } else if (existing.selectedPart && byBook.has(existing.selectedPart)) {
+          targetPart = existing.selectedPart;
+        } else {
+          const booksWithFourOrMore = allParts.filter(p => (byBook.get(p) || []).length >= 4);
+          const candidatePool = booksWithFourOrMore.length > 0 ? booksWithFourOrMore : allParts;
+          targetPart = candidatePool[Math.floor(Math.random() * candidatePool.length)];
+        }
+
+        const chaptersInBook = byBook.get(targetPart) || [];
+        if (chaptersInBook.length === 0) {
+          throw new Error(`'${targetPart}' 책에 등록된 장(목차) 데이터가 없습니다.`);
+        }
+
+        // 선택한 책 내부의 여러 장(1장, 2장, 3장...) 가운데 최대 4개의 장만 선택 후 장 순서대로 정렬
+        const picked = pickRandomItems(chaptersInBook, Math.min(4, chaptersInBook.length))
+          .sort((a, b) => {
+            const numA = parseChapterSortNumber(a.chapter, a.orderIndex);
+            const numB = parseChapterSortNumber(b.chapter, b.orderIndex);
+            if (numA !== numB) return numA - numB;
+            return (a.orderIndex || 0) - (b.orderIndex || 0);
+          });
+
         const nextState = {
           date: getTodayDateKey(),
           bookTitle: bibleTitle,
+          selectedPart: targetPart,
+          availableParts: allParts,
           chapters: picked
         };
         saveBibleTodayState(nextState);
@@ -7917,7 +7968,13 @@
     }
 
     function repickTodayBibleChapters() {
-      ensureTodayBibleChapters(true);
+      const existing = getBibleTodayState();
+      ensureTodayBibleChapters(true, existing.selectedPart || null);
+    }
+
+    function onBiblePartChange(nextPart) {
+      if (!nextPart) return;
+      ensureTodayBibleChapters(true, nextPart);
     }
 
     function toggleBibleChapterDone(idx) {
@@ -7961,10 +8018,24 @@
       const state = getBibleTodayState();
       const doneCount = state.chapters.filter(c => c.done).length;
       const totalCount = state.chapters.length;
+      const parts = Array.isArray(state.availableParts) ? state.availableParts : [];
+
+      let partSelectHtml = "";
+      if (parts.length > 0) {
+        partSelectHtml = `
+          <select onchange="onBiblePartChange(this.value)" ${isBibleLoading ? "disabled" : ""}
+            class="bg-white border border-amber-300 text-amber-950 rounded-lg px-2 py-0.5 text-[10px] font-bold focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[130px] truncate cursor-pointer"
+            title="4개 장을 뽑을 성경 책 선택">
+            ${parts.map(p => `<option value="${escapeHtml(p)}" ${p === state.selectedPart ? "selected" : ""}>${escapeHtml(p)}</option>`).join("")}
+          </select>
+        `;
+      } else if (state.selectedPart) {
+        partSelectHtml = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 text-amber-900 border border-amber-200 font-bold flex-shrink-0">${escapeHtml(state.selectedPart)}</span>`;
+      }
 
       let innerHtml = "";
       if (isBibleLoading) {
-        innerHtml = `<div class="py-3 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>종교 &gt; 성경에서 오늘 읽을 4개 장을 뽑는 중입니다...</div>`;
+        innerHtml = `<div class="py-3 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>${escapeHtml(state.selectedPart || "성경")} 내에서 오늘 읽을 4개 장을 뽑는 중입니다...</div>`;
       } else if (bibleLoadError) {
         innerHtml = `<div class="py-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 flex items-center justify-between gap-2">
           <span><i class="fa-solid fa-triangle-exclamation mr-1"></i>${escapeHtml(bibleLoadError)}</span>
@@ -7977,7 +8048,9 @@
         </div>`;
       } else {
         innerHtml = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-          ${state.chapters.map((ch, idx) => `
+          ${state.chapters.map((ch, idx) => {
+            const chapterDisplay = ch.chapter ? ch.chapter : ch.label;
+            return `
             <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition ${
               ch.done ? "bg-emerald-50 border-emerald-200" : "bg-white border-amber-200/80"
             }">
@@ -7985,7 +8058,7 @@
                 <input type="checkbox" ${ch.done ? "checked" : ""} onchange="toggleBibleChapterDone(${idx})"
                   class="w-3.5 h-3.5 accent-emerald-600 flex-shrink-0 cursor-pointer">
                 <span class="text-[11px] font-bold truncate ${ch.done ? "line-through text-stone-400" : "text-stone-800"}" title="${escapeHtml(ch.label)}">
-                  ${idx + 1}. ${escapeHtml(ch.label)}
+                  ${idx + 1}. ${escapeHtml(chapterDisplay)}
                 </span>
               </label>
               <button type="button" onclick="openBibleChapterFromPlan(${idx})"
@@ -7993,21 +8066,23 @@
                 읽기
               </button>
             </div>
-          `).join("")}
+          `;
+          }).join("")}
         </div>`;
       }
 
       return `
         <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
               <i class="fa-solid fa-book-bible text-amber-700"></i>
               <span class="font-bold text-amber-950 text-xs truncate">오늘의 성경 ${totalCount > 0 ? totalCount : 4}장</span>
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 text-amber-800 border border-amber-200 flex-shrink-0">종교 &gt; ${escapeHtml(state.bookTitle || "성경")}</span>
+              ${partSelectHtml}
               ${totalCount > 0 ? `<span class="text-[10px] font-bold text-emerald-700 flex-shrink-0">${doneCount}/${totalCount}</span>` : ""}
             </div>
             <button type="button" onclick="repickTodayBibleChapters()" ${isBibleLoading ? "disabled" : ""}
-              class="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer">
+              class="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer"
+              title="현재 선택된 책 내에서 4개 장을 다시 뽑습니다">
               <i class="fa-solid fa-shuffle text-[9px]"></i> 다시 뽑기
             </button>
           </div>
