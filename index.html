@@ -2388,7 +2388,11 @@
       processCurrentBookTree(targetLocation);
 
       // '오늘의 독서 > 이어 읽기'로 진입한 경우 저장된 책갈피 슬라이드로 이동
-      if (!targetLocation && pendingPlanResumeKey === `${selectedGenre}___${bookTitle}`) {
+      if (!targetLocation && pendingPlanTargetLocation && pendingPlanTargetLocation.key === `${selectedGenre}___${bookTitle}`) {
+        const loc = pendingPlanTargetLocation.location;
+        pendingPlanTargetLocation = null;
+        processCurrentBookTree(loc);
+      } else if (!targetLocation && pendingPlanResumeKey === `${selectedGenre}___${bookTitle}`) {
         pendingPlanResumeKey = null;
         goToBookmark(true);
       }
@@ -7337,6 +7341,7 @@
     }
     let isPlanEditMode = false;
     let pendingPlanResumeKey = null;
+    let pendingPlanTargetLocation = null;
     let planToastTimer = null;
 
     function showPlanToast(message) {
@@ -7725,6 +7730,292 @@
       renderReadingPlanModal();
     }
 
+
+    // =========================================================================
+    // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경)
+    // =========================================================================
+    const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V1";
+    let isBibleLoading = false;
+    let bibleLoadError = "";
+
+    function getBibleTodayStorageKey() {
+      return `${BIBLE_TODAY_STORAGE_PREFIX}_${CURRENT_USER_ID || "guest"}`;
+    }
+
+    function getBibleTodayState() {
+      const todayKey = getTodayDateKey();
+      try {
+        const raw = localStorage.getItem(getBibleTodayStorageKey());
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.date === todayKey && Array.isArray(parsed.chapters)) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return { date: todayKey, bookTitle: "", chapters: [] };
+    }
+
+    function saveBibleTodayState(state) {
+      try {
+        localStorage.setItem(getBibleTodayStorageKey(), JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    async function fetchReligionBibleBookTitle() {
+      const genre = "종교";
+      let titles = [];
+      try {
+        const cached = localStorage.getItem(`CACHE_LIST_${genre}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) titles = parsed;
+        }
+      } catch (e) {}
+
+      if (titles.length === 0) {
+        const apiUrl = getActiveApiUrl(genre);
+        const params = new URLSearchParams({
+          action: "get_book_list",
+          genre: genre,
+          t: Date.now()
+        });
+        if (CURRENT_USER_ID) params.set("userId", CURRENT_USER_ID);
+        const res = await fetch(`${apiUrl}${apiUrl.includes("?") ? "&" : "?"}${params.toString()}`);
+        const rawText = await res.text();
+        if (!rawText || rawText.trim().startsWith("<")) {
+          throw new Error("종교 분야 도서 목록 응답 오류");
+        }
+        const json = JSON.parse(rawText);
+        if (json && json.success && Array.isArray(json.bookTitles)) {
+          titles = json.bookTitles;
+          safeSetLocalCache(`CACHE_LIST_${genre}`, JSON.stringify(titles));
+        }
+      }
+
+      const exact = titles.find(t => String(t).trim() === "성경");
+      if (exact) return exact;
+      const partial = titles.find(t => String(t).includes("성경"));
+      return partial || null;
+    }
+
+    async function fetchBibleRows(bookTitle) {
+      const genre = "종교";
+      // 현재 열려 있는 도서가 종교 > 성경이면 바로 메모리 데이터 사용
+      if (selectedGenre === genre && currentBookData.title === bookTitle && Array.isArray(currentBookData.rows) && currentBookData.rows.length > 0) {
+        return currentBookData.rows;
+      }
+
+      const localKey = `CACHE_DATA_${genre}_${bookTitle}`;
+      try {
+        const cached = localStorage.getItem(localKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
+            return parsed.data;
+          }
+        }
+      } catch (e) {}
+
+      const primaryUrl = getDirectBookDataUrl(genre);
+      const fallbackUrl = getActiveApiUrl(genre);
+      const candidateUrls = (fallbackUrl && fallbackUrl !== primaryUrl)
+        ? [primaryUrl, fallbackUrl]
+        : [primaryUrl];
+
+      let lastErr = null;
+      for (const url of candidateUrls) {
+        try {
+          const json = await fetchBookDataFromEndpoint(url, genre, bookTitle);
+          if (json && Array.isArray(json.data)) {
+            safeSetLocalCache(localKey, JSON.stringify(json));
+            return json.data;
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error("성경 도서 데이터를 불러올 수 없습니다.");
+    }
+
+    function extractUniqueBibleChapters(rows) {
+      const map = new Map();
+      (Array.isArray(rows) ? rows : []).forEach(r => {
+        const rawPart = preserveRawHierarchyTitle(r.part);
+        const rawChap = preserveRawHierarchyTitle(r.chapter);
+        const rawSec = preserveRawHierarchyTitle(r.section);
+        const rawSub = preserveRawHierarchyTitle(r.subsection);
+        const part = rawPart.trim() ? rawPart : "본문";
+        const chapter = rawChap.trim() ? rawChap : "";
+        const key = `${part}|||${chapter}`;
+        if (!map.has(key)) {
+          const label = chapter ? `${part} · ${chapter}` : part;
+          map.set(key, {
+            id: key,
+            part: part,
+            chapter: chapter,
+            section: rawSec.trim() ? rawSec : "",
+            subsection: rawSub.trim() ? rawSub : "",
+            slideOrder: Number(r.slideOrder) || 1,
+            label: label,
+            done: false
+          });
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    function pickRandomItems(arr, count) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy.slice(0, count);
+    }
+
+    async function ensureTodayBibleChapters(forceRepick = false) {
+      const existing = getBibleTodayState();
+      if (!forceRepick && existing.chapters.length > 0 && existing.bookTitle) {
+        return existing;
+      }
+      if (isBibleLoading) return existing;
+
+      isBibleLoading = true;
+      bibleLoadError = "";
+      if (document.getElementById("readingPlanModal") && !document.getElementById("readingPlanModal").classList.contains("hidden")) {
+        renderReadingPlanModal();
+      }
+
+      try {
+        const bibleTitle = await fetchReligionBibleBookTitle();
+        if (!bibleTitle) {
+          throw new Error("분류 체계 [종교] 안에서 '성경' 도서를 찾을 수 없습니다.");
+        }
+        const rows = await fetchBibleRows(bibleTitle);
+        const allChapters = extractUniqueBibleChapters(rows);
+        if (allChapters.length === 0) {
+          throw new Error(`'${bibleTitle}' 도서에 등록된 장(목차) 데이터가 없습니다.`);
+        }
+        const picked = pickRandomItems(allChapters, Math.min(4, allChapters.length));
+        const nextState = {
+          date: getTodayDateKey(),
+          bookTitle: bibleTitle,
+          chapters: picked
+        };
+        saveBibleTodayState(nextState);
+        return nextState;
+      } catch (err) {
+        bibleLoadError = err.message || "성경 장 목록을 불러오지 못했습니다.";
+        return existing;
+      } finally {
+        isBibleLoading = false;
+        if (document.getElementById("readingPlanModal") && !document.getElementById("readingPlanModal").classList.contains("hidden")) {
+          renderReadingPlanModal();
+        }
+      }
+    }
+
+    function repickTodayBibleChapters() {
+      ensureTodayBibleChapters(true);
+    }
+
+    function toggleBibleChapterDone(idx) {
+      const state = getBibleTodayState();
+      if (!state.chapters || !state.chapters[idx]) return;
+      state.chapters[idx].done = !state.chapters[idx].done;
+      saveBibleTodayState(state);
+      renderReadingPlanModal();
+    }
+
+    function openBibleChapterFromPlan(idx) {
+      const state = getBibleTodayState();
+      const ch = state.chapters && state.chapters[idx];
+      if (!ch || !state.bookTitle) return;
+
+      const genre = "종교";
+      const bookTitle = state.bookTitle;
+      const targetLoc = {
+        part: ch.part || "본문",
+        chapter: ch.chapter || "",
+        section: ch.section || "",
+        subsection: ch.subsection || "",
+        slideOrder: ch.slideOrder || 1
+      };
+
+      closeModal("readingPlanModal");
+
+      if (selectedGenre === genre && currentBookData.title === bookTitle && currentBookData.tree) {
+        processCurrentBookTree(targetLoc);
+        return;
+      }
+
+      pendingPlanTargetLocation = {
+        key: `${genre}___${bookTitle}`,
+        location: targetLoc
+      };
+      selectBookFromSearch(genre, bookTitle);
+    }
+
+    function buildTodayBibleSectionHtml() {
+      const state = getBibleTodayState();
+      const doneCount = state.chapters.filter(c => c.done).length;
+      const totalCount = state.chapters.length;
+
+      let innerHtml = "";
+      if (isBibleLoading) {
+        innerHtml = `<div class="py-3 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>종교 &gt; 성경에서 오늘 읽을 4개 장을 뽑는 중입니다...</div>`;
+      } else if (bibleLoadError) {
+        innerHtml = `<div class="py-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 flex items-center justify-between gap-2">
+          <span><i class="fa-solid fa-triangle-exclamation mr-1"></i>${escapeHtml(bibleLoadError)}</span>
+          <button type="button" onclick="repickTodayBibleChapters()" class="px-2 py-0.5 bg-white border border-rose-300 rounded text-[10px] font-bold hover:bg-rose-100 flex-shrink-0">재시도</button>
+        </div>`;
+      } else if (totalCount === 0) {
+        innerHtml = `<div class="py-2 text-[11px] text-amber-800 flex items-center justify-between gap-2">
+          <span>아직 뽑은 성경 장이 없습니다.</span>
+          <button type="button" onclick="repickTodayBibleChapters()" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-bold">4개 장 뽑기</button>
+        </div>`;
+      } else {
+        innerHtml = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          ${state.chapters.map((ch, idx) => `
+            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition ${
+              ch.done ? "bg-emerald-50 border-emerald-200" : "bg-white border-amber-200/80"
+            }">
+              <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                <input type="checkbox" ${ch.done ? "checked" : ""} onchange="toggleBibleChapterDone(${idx})"
+                  class="w-3.5 h-3.5 accent-emerald-600 flex-shrink-0 cursor-pointer">
+                <span class="text-[11px] font-bold truncate ${ch.done ? "line-through text-stone-400" : "text-stone-800"}" title="${escapeHtml(ch.label)}">
+                  ${idx + 1}. ${escapeHtml(ch.label)}
+                </span>
+              </label>
+              <button type="button" onclick="openBibleChapterFromPlan(${idx})"
+                class="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold flex-shrink-0 transition cursor-pointer">
+                읽기
+              </button>
+            </div>
+          `).join("")}
+        </div>`;
+      }
+
+      return `
+        <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i class="fa-solid fa-book-bible text-amber-700"></i>
+              <span class="font-bold text-amber-950 text-xs truncate">오늘의 성경 ${totalCount > 0 ? totalCount : 4}장</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 text-amber-800 border border-amber-200 flex-shrink-0">종교 &gt; ${escapeHtml(state.bookTitle || "성경")}</span>
+              ${totalCount > 0 ? `<span class="text-[10px] font-bold text-emerald-700 flex-shrink-0">${doneCount}/${totalCount}</span>` : ""}
+            </div>
+            <button type="button" onclick="repickTodayBibleChapters()" ${isBibleLoading ? "disabled" : ""}
+              class="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer">
+              <i class="fa-solid fa-shuffle text-[9px]"></i> 다시 뽑기
+            </button>
+          </div>
+          ${innerHtml}
+        </div>
+      `;
+    }
+
     function openReadingPlanModal() {
       const state = getReadingPlanState();
       const hasAnyBook = [...state.groups.A, ...state.groups.B].some(s => s.title);
@@ -7735,6 +8026,7 @@
       }
       openModal("readingPlanModal");
       renderReadingPlanModal();
+      ensureTodayBibleChapters(false);
     }
 
     function updatePlanOption(key, val) {
@@ -7888,7 +8180,7 @@
            </div>`
         : "";
 
-      bodyEl.innerHTML = sunBanner + activeSlots.map((slot, idx) => {
+      bodyEl.innerHTML = buildTodayBibleSectionHtml() + sunBanner + activeSlots.map((slot, idx) => {
         const isDone = Boolean(doneArr[idx]);
         const hasBook = Boolean(slot.genre && slot.title);
         const target = todayTargets[idx];
