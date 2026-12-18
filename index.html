@@ -380,6 +380,13 @@
       </div>
 
       <div class="flex items-center gap-1 flex-shrink-0">
+        <button onclick="openReadingPlanModal()" id="btnReadingPlan"
+          class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 shadow-xs"
+          title="3시간 병렬 독서 계획 및 오늘의 분량">
+          <i class="fa-solid fa-calendar-check text-[10px] text-amber-600"></i>
+          <span class="hidden sm:inline">오늘의 독서</span>
+        </button>
+
         <button onclick="handleUserAuthClick()" id="btnUserLoginToggle" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 shadow-xs" title="회원 로그인/로그아웃">
           <i class="fa-solid fa-user text-[10px]"></i>
           <span id="userLoginText">로그인</span>
@@ -881,6 +888,65 @@
       <div class="flex justify-end gap-2 pt-2 border-t border-stone-100">
         <button onclick="closeModal('userLoginModal')" class="px-3 py-1 text-xs text-stone-600 hover:bg-stone-100 rounded font-semibold">취소</button>
         <button onclick="submitUserLogin()" class="px-3.5 py-1 text-xs bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold">로그인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 4: 3시간 병렬 독서 계획 (KDC 순위 반영) -->
+  <div id="readingPlanModal" class="fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-50 flex items-center justify-center hidden p-3">
+    <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-stone-100 flex flex-col max-h-[90vh] overflow-hidden">
+      <!-- 헤더 -->
+      <div class="p-4 border-b border-stone-100 bg-[#faf8f5] flex items-center justify-between flex-shrink-0">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-stone-900 flex items-center gap-1.5">
+            <i class="fa-solid fa-calendar-check text-emerald-600"></i>
+            3시간 병렬 독서 계획 (KDC 순위 기준)
+          </h3>
+          <p id="planTodayMeta" class="text-[11px] text-stone-500 mt-0.5"></p>
+        </div>
+        <button onclick="closeModal('readingPlanModal')" class="text-stone-400 hover:text-stone-600 p-1">
+          <i class="fa-solid fa-xmark text-base"></i>
+        </button>
+      </div>
+
+      <!-- 옵션 바 -->
+      <div class="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-[11px] flex-shrink-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <select id="planCycleMode" onchange="updatePlanOption('cycleMode', this.value)"
+            class="bg-white border border-stone-300 rounded-lg px-2 py-1 font-bold text-stone-700 focus:outline-none">
+            <option value="ab">A/B조 6권 순환 (일요일 보충)</option>
+            <option value="daily">매일 3권 고정</option>
+          </select>
+          <button type="button" id="btnPlanMinMode" onclick="togglePlanMinMode()"
+            class="px-2.5 py-1 rounded-lg border font-bold transition">
+            기본 (세션 50분 / 총 3시간)
+          </button>
+        </div>
+        <button type="button" onclick="autoAssignPlanByKDC()"
+          class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-bold transition flex items-center gap-1">
+          <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i> KDC 자동 배정
+        </button>
+      </div>
+
+      <!-- 오늘의 세션 목록 + 편집 -->
+      <div id="readingPlanBody" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar text-xs"></div>
+
+      <!-- 규칙 안내 -->
+      <div class="px-4 py-2.5 bg-amber-50/70 border-t border-amber-200 text-[11px] text-amber-900 leading-relaxed flex-shrink-0">
+        <strong>운영 규칙:</strong> 미달 분량은 다음 날로 <strong>이월하지 않고</strong>, 내일 책갈피 위치에서 새 50분을 시작합니다.
+        놓친 세션은 <strong>일요일 보충</strong>에서 채우며, 피곤한 날엔 <strong>최소선(세션 10분)</strong>으로 연속 기록만 유지하세요.
+      </div>
+
+      <!-- 하단 버튼 -->
+      <div class="p-3 border-t border-stone-100 bg-white flex items-center justify-between flex-shrink-0">
+        <button type="button" onclick="togglePlanEditMode()" id="btnPlanEditToggle"
+          class="px-3 py-1.5 text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg font-bold transition">
+          도서 직접 편집
+        </button>
+        <button type="button" onclick="closeModal('readingPlanModal')"
+          class="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold transition">
+          닫기
+        </button>
       </div>
     </div>
   </div>
@@ -2622,6 +2688,7 @@
 
       computeBookReadingMetrics();
       recomputeCurrentBookStatus(true);
+      if (typeof syncPlanTargetForCurrentBook === "function") syncPlanTargetForCurrentBook();
       renderTree(currentBookData.tree);
       updateOverallProgress();
 
@@ -5595,6 +5662,9 @@
       }
 
       updateBookmarkButtonUI();
+      if (typeof checkPlanTargetProgress === "function") {
+        checkPlanTargetProgress(selectedGenre, currentBookData.title, targetNode.id, safeIdx);
+      }
     }
 
     function goToBookmark() {
@@ -7160,6 +7230,650 @@
       }
     });
 
+    // =========================================================================
+    // 3시간 병렬 독서 계획 (현대 KDC 분류 체계 순위 + 목표 위치 자동 계산/완료 체크)
+    // =========================================================================
+    const KDC_GENRE_ORDER = [
+      "총류", "철학", "종교", "사회과학", "자연과학",
+      "기술과학", "예술", "언어", "한국문학", "외국문학", "역사"
+    ];
+    const KDC_DEEP_GENRES = ["총류", "철학", "종교", "사회과학", "자연과학", "기술과학"];
+    const KDC_LIGHT_GENRES = ["예술", "언어", "한국문학", "외국문학", "역사"];
+
+    const PLAN_STORAGE_KEY = "BOOK_READING_PLAN_V1";
+    let isPlanEditMode = false;
+    let planToastTimer = null;
+
+    function showPlanToast(message) {
+      const box = document.getElementById("planToast");
+      const text = document.getElementById("planToastText");
+      if (!box || !text) return;
+      text.textContent = message;
+      box.classList.remove("hidden");
+      if (planToastTimer) clearTimeout(planToastTimer);
+      planToastTimer = setTimeout(() => {
+        box.classList.add("hidden");
+      }, 3600);
+    }
+
+    function getTodayDateKey() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function getReadingPlanState() {
+      const fallback = {
+        cycleMode: "ab",
+        minMode: false,
+        groups: {
+          A: [
+            { genre: "", title: "", label: "1세션 · 깊은 사유" },
+            { genre: "", title: "", label: "2세션 · 흐름·교양" },
+            { genre: "", title: "", label: "3세션 · 청취·복습" }
+          ],
+          B: [
+            { genre: "", title: "", label: "1세션 · 깊은 사유" },
+            { genre: "", title: "", label: "2세션 · 흐름·교양" },
+            { genre: "", title: "", label: "3세션 · 청취·복습" }
+          ]
+        },
+        dailyLog: {},
+        dailyTargets: {}
+      };
+      try {
+        const raw = localStorage.getItem(PLAN_STORAGE_KEY);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return {
+          ...fallback,
+          ...parsed,
+          groups: {
+            A: (parsed.groups && parsed.groups.A) || fallback.groups.A,
+            B: (parsed.groups && parsed.groups.B) || fallback.groups.B
+          },
+          dailyLog: parsed.dailyLog || {},
+          dailyTargets: parsed.dailyTargets || {}
+        };
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function saveReadingPlanState(state) {
+      try {
+        localStorage.setItem(PLAN_STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+      updatePlanHeaderBadge(state);
+    }
+
+    function updatePlanHeaderBadge(stateOverride = null) {
+      const btn = document.getElementById("btnReadingPlan");
+      if (!btn) return;
+      const state = stateOverride || getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const doneArr = state.dailyLog[todayKey] || [false, false, false];
+      const doneCount = doneArr.filter(Boolean).length;
+      const labelSpan = btn.querySelector("span");
+      if (labelSpan) {
+        labelSpan.textContent = doneCount > 0 ? `오늘의 독서 (${doneCount}/3)` : "오늘의 독서";
+      }
+    }
+
+    function getTodayGroupKey(state) {
+      if (state.cycleMode === "daily") return "A";
+      const dow = new Date().getDay();
+      if (dow === 0) return "SUN";
+      return (dow === 1 || dow === 3 || dow === 5) ? "A" : "B";
+    }
+
+    function getDayNameKo() {
+      return ["일", "월", "화", "수", "목", "금", "토"][new Date().getDay()];
+    }
+
+    function findSlideMetricIndex(nodeId, slideIdx) {
+      if (!Array.isArray(cachedSlideMetrics) || cachedSlideMetrics.length === 0) return -1;
+      let idx = cachedSlideMetrics.findIndex(m => m.nodeId === nodeId && m.slideIdx === slideIdx);
+      if (idx === -1 && typeof nodeId === "string" && nodeId.includes("__chunk_")) {
+        const baseId = nodeId.split("__chunk_")[0];
+        idx = cachedSlideMetrics.findIndex(m => m.nodeId.startsWith(baseId) && m.slideIdx === slideIdx);
+      }
+      return idx;
+    }
+
+    function findNodeByIdInCurrentTree(nodeId) {
+      if (!currentBookData.tree || !nodeId) return null;
+      function search(nodes) {
+        for (const n of nodes) {
+          if (n.id === nodeId) return n;
+          if (n.children && n.children.length > 0) {
+            const found = search(n.children);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+      return search(currentBookData.tree);
+    }
+
+    function computeTargetPositionForCurrentBook(targetMin, forceStartFromCurrent = false) {
+      if (!currentBookData.tree || !Array.isArray(cachedSlideMetrics) || cachedSlideMetrics.length === 0) {
+        return null;
+      }
+      const profile = getActiveReadingTimingProfile();
+      const targetBudgetMs = Math.max(1, targetMin) * 60 * 1000;
+
+      let startNodeId = cachedSlideMetrics[0].nodeId;
+      let startSlideIdx = cachedSlideMetrics[0].slideIdx;
+
+      if (forceStartFromCurrent && selectedLeafNode) {
+        startNodeId = selectedLeafNode.id;
+        startSlideIdx = currentSlideIdx;
+      } else {
+        const bm = getStoredBookmarkForCurrentBook();
+        if (bm && bm.nodeId) {
+          startNodeId = bm.nodeId;
+          startSlideIdx = Number(bm.slideIdx) || 0;
+        }
+      }
+
+      let startMetricIdx = findSlideMetricIndex(startNodeId, startSlideIdx);
+      if (startMetricIdx < 0) startMetricIdx = 0;
+
+      let accMs = 0;
+      let endMetricIdx = startMetricIdx;
+      let completedAll = false;
+
+      for (let i = startMetricIdx; i < cachedSlideMetrics.length; i++) {
+        const dur = estimateSlideDurationMs(cachedSlideMetrics[i], profile);
+        accMs += dur;
+        endMetricIdx = i;
+        if (accMs >= targetBudgetMs) {
+          break;
+        }
+        if (i === cachedSlideMetrics.length - 1) {
+          completedAll = true;
+        }
+      }
+
+      const startMetric = cachedSlideMetrics[startMetricIdx];
+      const endMetric = cachedSlideMetrics[endMetricIdx];
+      const endNode = findNodeByIdInCurrentTree(endMetric.nodeId);
+      const endNodeTitle = endNode ? endNode.title : endMetric.nodeId;
+      const endNodeTotalSlides = (endNode && Array.isArray(endNode.slides)) ? endNode.slides.length : 1;
+
+      return {
+        genre: selectedGenre,
+        title: currentBookData.title,
+        startNodeId: startMetric.nodeId,
+        startSlideIdx: startMetric.slideIdx,
+        startMetricIdx: startMetricIdx,
+        targetNodeId: endMetric.nodeId,
+        targetNodeTitle: endNodeTitle,
+        targetSlideIdx: endMetric.slideIdx,
+        targetTotalSlidesInNode: endNodeTotalSlides,
+        targetMetricIdx: endMetricIdx,
+        targetMin: targetMin,
+        targetDurationMs: accMs,
+        completedAll: completedAll,
+        lastRemainingMs: accMs,
+        reached: false
+      };
+    }
+
+    function syncPlanTargetForCurrentBook(forceRecalc = false) {
+      if (!selectedGenre || !currentBookData.title || !Array.isArray(cachedSlideMetrics) || cachedSlideMetrics.length === 0) {
+        return;
+      }
+      const state = getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const groupKey = getTodayGroupKey(state);
+      const activeSlots = groupKey === "SUN" ? state.groups.A : state.groups[groupKey];
+      const targetMin = state.minMode ? 10 : 50;
+
+      if (!state.dailyTargets[todayKey]) state.dailyTargets[todayKey] = {};
+      let changed = false;
+
+      activeSlots.forEach((slot, idx) => {
+        if (slot.genre === selectedGenre && slot.title === currentBookData.title) {
+          const existing = state.dailyTargets[todayKey][idx];
+          const needsCalc = forceRecalc ||
+            !existing ||
+            existing.genre !== slot.genre ||
+            existing.title !== slot.title ||
+            existing.targetMin !== targetMin;
+
+          if (needsCalc) {
+            const computed = computeTargetPositionForCurrentBook(targetMin, forceRecalc);
+            if (computed) {
+              const alreadyDone = Boolean(state.dailyLog[todayKey] && state.dailyLog[todayKey][idx]);
+              computed.reached = forceRecalc ? false : alreadyDone;
+              state.dailyTargets[todayKey][idx] = computed;
+              changed = true;
+            }
+          }
+        }
+      });
+
+      if (changed) {
+        saveReadingPlanState(state);
+      }
+    }
+
+    function getRemainingMsToTarget(target) {
+      if (!target || !Array.isArray(cachedSlideMetrics) || cachedSlideMetrics.length === 0) {
+        return null;
+      }
+      if (target.genre !== selectedGenre || target.title !== currentBookData.title) {
+        return null;
+      }
+      const targetMetricIdx = findSlideMetricIndex(target.targetNodeId, target.targetSlideIdx);
+      if (targetMetricIdx < 0) return null;
+
+      let curMetricIdx = -1;
+      if (selectedLeafNode) {
+        curMetricIdx = findSlideMetricIndex(selectedLeafNode.id, currentSlideIdx);
+      }
+      if (curMetricIdx < 0) {
+        const bm = getStoredBookmarkForCurrentBook();
+        if (bm && bm.nodeId) {
+          curMetricIdx = findSlideMetricIndex(bm.nodeId, Number(bm.slideIdx) || 0);
+        }
+      }
+      if (curMetricIdx < 0) curMetricIdx = 0;
+      if (curMetricIdx >= targetMetricIdx) return 0;
+
+      const profile = getActiveReadingTimingProfile();
+      let remMs = 0;
+      for (let i = curMetricIdx; i <= targetMetricIdx && i < cachedSlideMetrics.length; i++) {
+        remMs += estimateSlideDurationMs(cachedSlideMetrics[i], profile);
+      }
+      return remMs;
+    }
+
+    function checkPlanTargetProgress(genre, bookTitle, nodeId, slideIdx) {
+      if (!genre || !bookTitle || !nodeId) return;
+      const state = getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const groupKey = getTodayGroupKey(state);
+      const activeSlots = groupKey === "SUN" ? state.groups.A : state.groups[groupKey];
+      const todayTargets = state.dailyTargets[todayKey];
+      if (!todayTargets) return;
+
+      const curMetricIdx = findSlideMetricIndex(nodeId, slideIdx);
+      if (curMetricIdx < 0) return;
+
+      let changed = false;
+      activeSlots.forEach((slot, idx) => {
+        if (slot.genre !== genre || slot.title !== bookTitle) return;
+        const target = todayTargets[idx];
+        if (!target || target.reached) return;
+
+        const targetMetricIdx = findSlideMetricIndex(target.targetNodeId, target.targetSlideIdx);
+        if (targetMetricIdx >= 0 && curMetricIdx >= targetMetricIdx) {
+          target.reached = true;
+          target.lastRemainingMs = 0;
+          if (!Array.isArray(state.dailyLog[todayKey])) {
+            state.dailyLog[todayKey] = [false, false, false];
+          }
+          state.dailyLog[todayKey][idx] = true;
+          changed = true;
+          showPlanToast(`오늘의 ${idx + 1}세션 목표 위치 달성! (${slot.title})`);
+        } else if (targetMetricIdx >= 0) {
+          const profile = getActiveReadingTimingProfile();
+          let remMs = 0;
+          for (let i = curMetricIdx; i <= targetMetricIdx && i < cachedSlideMetrics.length; i++) {
+            remMs += estimateSlideDurationMs(cachedSlideMetrics[i], profile);
+          }
+          target.lastRemainingMs = remMs;
+          changed = true;
+        }
+      });
+
+      if (changed) {
+        saveReadingPlanState(state);
+      }
+    }
+
+    function recalculateCurrentSlotTarget(idx) {
+      const state = getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const groupKey = getTodayGroupKey(state);
+      const activeSlots = groupKey === "SUN" ? state.groups.A : state.groups[groupKey];
+      const slot = activeSlots[idx];
+      if (!slot || !slot.genre || !slot.title) return;
+
+      if (slot.genre === selectedGenre && slot.title === currentBookData.title && cachedSlideMetrics.length > 0) {
+        const targetMin = state.minMode ? 10 : 50;
+        const computed = computeTargetPositionForCurrentBook(targetMin, true);
+        if (computed) {
+          if (!state.dailyTargets[todayKey]) state.dailyTargets[todayKey] = {};
+          state.dailyTargets[todayKey][idx] = computed;
+          if (!Array.isArray(state.dailyLog[todayKey])) state.dailyLog[todayKey] = [false, false, false];
+          state.dailyLog[todayKey][idx] = false;
+          saveReadingPlanState(state);
+          renderReadingPlanModal();
+          showPlanToast(`${idx + 1}세션 목표 위치를 현재 위치 기준으로 재계산했습니다.`);
+        }
+      } else {
+        if (state.dailyTargets[todayKey] && state.dailyTargets[todayKey][idx]) {
+          delete state.dailyTargets[todayKey][idx];
+          saveReadingPlanState(state);
+        }
+        openBookFromPlan(slot.genre, slot.title);
+      }
+    }
+
+    function getKDCBooksSorted(filterGenres = null) {
+      const result = [];
+      const targetList = filterGenres || KDC_GENRE_ORDER;
+      targetList.forEach(g => {
+        try {
+          const cached = localStorage.getItem(`CACHE_LIST_${g}`);
+          if (!cached) return;
+          const titles = JSON.parse(cached);
+          if (!Array.isArray(titles)) return;
+          titles.forEach(title => {
+            const status = CURRENT_USER_ID ? getBookStatusInfo(g, title).status : "unread";
+            if (status !== "completed") {
+              result.push({ genre: g, title, status, kdcIdx: KDC_GENRE_ORDER.indexOf(g) });
+            }
+          });
+        } catch (e) {}
+      });
+      return result.sort((a, b) => {
+        if (a.status === "reading" && b.status !== "reading") return -1;
+        if (a.status !== "reading" && b.status === "reading") return 1;
+        return a.kdcIdx - b.kdcIdx;
+      });
+    }
+
+    function autoAssignPlanByKDC() {
+      const state = getReadingPlanState();
+      const deepPool = getKDCBooksSorted(KDC_DEEP_GENRES);
+      const lightPool = getKDCBooksSorted(KDC_LIGHT_GENRES);
+      const allPool = getKDCBooksSorted(KDC_GENRE_ORDER);
+      const used = new Set();
+
+      const pick = (pool) => {
+        const found = pool.find(b => !used.has(`${b.genre}___${b.title}`));
+        if (found) {
+          used.add(`${found.genre}___${found.title}`);
+          return { genre: found.genre, title: found.title };
+        }
+        return { genre: "", title: "" };
+      };
+
+      if (allPool.length === 0) {
+        alert("아직 불러온 도서 목록이 없습니다. 상단 분야를 한 번 선택하거나 새로고침 후 다시 시도해주세요.");
+        return;
+      }
+
+      ["A", "B"].forEach(gKey => {
+        const s1 = pick(deepPool.length ? deepPool : allPool);
+        const s2 = pick(lightPool.length ? lightPool : allPool);
+        const s3 = pick(allPool);
+        state.groups[gKey] = [
+          { ...s1, label: "1세션 · 깊은 사유" },
+          { ...s2, label: "2세션 · 흐름·교양" },
+          { ...s3, label: "3세션 · 청취·복습" }
+        ];
+      });
+
+      const todayKey = getTodayDateKey();
+      delete state.dailyTargets[todayKey];
+      saveReadingPlanState(state);
+      syncPlanTargetForCurrentBook(false);
+      isPlanEditMode = false;
+      renderReadingPlanModal();
+    }
+
+    function openReadingPlanModal() {
+      const state = getReadingPlanState();
+      const hasAnyBook = [...state.groups.A, ...state.groups.B].some(s => s.title);
+      if (!hasAnyBook) {
+        autoAssignPlanByKDC();
+      } else {
+        syncPlanTargetForCurrentBook(false);
+      }
+      openModal("readingPlanModal");
+      renderReadingPlanModal();
+    }
+
+    function updatePlanOption(key, val) {
+      const state = getReadingPlanState();
+      state[key] = val;
+      const todayKey = getTodayDateKey();
+      delete state.dailyTargets[todayKey];
+      saveReadingPlanState(state);
+      syncPlanTargetForCurrentBook(false);
+      renderReadingPlanModal();
+    }
+
+    function togglePlanMinMode() {
+      const state = getReadingPlanState();
+      state.minMode = !state.minMode;
+      const todayKey = getTodayDateKey();
+      delete state.dailyTargets[todayKey];
+      saveReadingPlanState(state);
+      syncPlanTargetForCurrentBook(false);
+      renderReadingPlanModal();
+    }
+
+    function togglePlanEditMode() {
+      isPlanEditMode = !isPlanEditMode;
+      renderReadingPlanModal();
+    }
+
+    function togglePlanSessionDone(idx) {
+      const state = getReadingPlanState();
+      const today = getTodayDateKey();
+      if (!Array.isArray(state.dailyLog[today])) {
+        state.dailyLog[today] = [false, false, false];
+      }
+      state.dailyLog[today][idx] = !state.dailyLog[today][idx];
+      if (state.dailyTargets[today] && state.dailyTargets[today][idx]) {
+        state.dailyTargets[today][idx].reached = state.dailyLog[today][idx];
+      }
+      saveReadingPlanState(state);
+      renderReadingPlanModal();
+    }
+
+    function updatePlanSlotBook(groupKey, slotIdx, value) {
+      const state = getReadingPlanState();
+      if (!value) {
+        state.groups[groupKey][slotIdx].genre = "";
+        state.groups[groupKey][slotIdx].title = "";
+      } else {
+        const [genre, ...rest] = value.split("___");
+        state.groups[groupKey][slotIdx].genre = genre;
+        state.groups[groupKey][slotIdx].title = rest.join("___");
+      }
+      const todayKey = getTodayDateKey();
+      if (state.dailyTargets[todayKey] && state.dailyTargets[todayKey][slotIdx]) {
+        delete state.dailyTargets[todayKey][slotIdx];
+      }
+      saveReadingPlanState(state);
+      syncPlanTargetForCurrentBook(false);
+      renderReadingPlanModal();
+    }
+
+    function openBookFromPlan(genre, title) {
+      if (!genre || !title) return;
+      closeModal("readingPlanModal");
+      selectBookFromSearch(genre, title);
+    }
+
+    function renderReadingPlanModal() {
+      const state = getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const groupKey = getTodayGroupKey(state);
+      const doneArr = state.dailyLog[todayKey] || [false, false, false];
+      const todayTargets = state.dailyTargets[todayKey] || {};
+      const sessionMin = state.minMode ? 10 : 50;
+      const restNote = state.minMode ? "최소선" : "+ 10분 휴식";
+
+      const metaEl = document.getElementById("planTodayMeta");
+      const cycleSel = document.getElementById("planCycleMode");
+      const minBtn = document.getElementById("btnPlanMinMode");
+      const editBtn = document.getElementById("btnPlanEditToggle");
+      const bodyEl = document.getElementById("readingPlanBody");
+
+      if (cycleSel) cycleSel.value = state.cycleMode;
+      if (minBtn) {
+        minBtn.textContent = state.minMode
+          ? "최소선 ON (세션 10분 / 총 30분)"
+          : "기본 (세션 50분 / 총 3시간)";
+        minBtn.className = state.minMode
+          ? "px-2.5 py-1 rounded-lg border font-bold transition bg-amber-500 text-white border-amber-600"
+          : "px-2.5 py-1 rounded-lg border font-bold transition bg-white text-stone-700 border-stone-300 hover:bg-stone-100";
+      }
+      if (editBtn) {
+        editBtn.textContent = isPlanEditMode ? "오늘의 계획 보기" : "도서 직접 편집";
+      }
+
+      const groupLabel = groupKey === "SUN"
+        ? "일요일 보충·정비"
+        : (state.cycleMode === "daily" ? "매일 고정 3권" : `${groupKey}조 차례`);
+
+      if (metaEl) {
+        const doneCount = doneArr.filter(Boolean).length;
+        metaEl.textContent = `${todayKey} (${getDayNameKo()}) · ${groupLabel} · 오늘 완료 ${doneCount}/3`;
+      }
+      if (!bodyEl) return;
+
+      if (isPlanEditMode) {
+        const allBooks = getKDCBooksSorted(KDC_GENRE_ORDER);
+        const buildOptions = (selGenre, selTitle) => {
+          const selVal = selTitle ? `${selGenre}___${selTitle}` : "";
+          let html = `<option value="">-- 도서 선택 --</option>`;
+          allBooks.forEach(b => {
+            const val = `${b.genre}___${b.title}`;
+            html += `<option value="${escapeHtml(val)}" ${val === selVal ? "selected" : ""}>[${b.genre}] ${escapeHtml(b.title)}</option>`;
+          });
+          return html;
+        };
+
+        bodyEl.innerHTML = ["A", "B"].map(gKey => {
+          if (state.cycleMode === "daily" && gKey === "B") return "";
+          const title = state.cycleMode === "daily" ? "매일 고정 3권" : (gKey === "A" ? "A조 (월·수·금)" : "B조 (화·목·토)");
+          return `
+            <div class="p-3 rounded-xl border border-stone-200 bg-stone-50/70 space-y-2">
+              <div class="font-bold text-stone-800">${title}</div>
+              ${state.groups[gKey].map((slot, idx) => `
+                <div class="flex items-center gap-2">
+                  <span class="w-28 text-[11px] font-bold text-stone-600 flex-shrink-0">${slot.label}</span>
+                  <select onchange="updatePlanSlotBook('${gKey}', ${idx}, this.value)"
+                    class="flex-1 min-w-0 bg-white border border-stone-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none">
+                    ${buildOptions(slot.genre, slot.title)}
+                  </select>
+                </div>
+              `).join("")}
+            </div>
+          `;
+        }).join("");
+        return;
+      }
+
+      const activeSlots = groupKey === "SUN" ? [...state.groups.A] : state.groups[groupKey];
+      const sunBanner = groupKey === "SUN"
+        ? `<div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px]">
+             오늘은 <strong>일요일 보충·정비일</strong>입니다. 평일에 놓친 세션을 이어 읽거나 완독한 목차를 가볍게 복습하세요.
+           </div>`
+        : "";
+
+      bodyEl.innerHTML = sunBanner + activeSlots.map((slot, idx) => {
+        const isDone = Boolean(doneArr[idx]);
+        const hasBook = Boolean(slot.genre && slot.title);
+        const target = todayTargets[idx];
+        const kdcTag = hasBook
+          ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">${escapeHtml(slot.genre)}</span>`
+          : "";
+        const safeGenre = escapeHtml(slot.genre).replace(/'/g, "\\'");
+        const safeTitle = escapeHtml(slot.title).replace(/'/g, "\\'");
+        const badgeHtml = (hasBook && CURRENT_USER_ID)
+          ? getBookStatusBadgeHtml(getBookStatusInfo(slot.genre, slot.title), true)
+          : "";
+
+        let targetHtml = "";
+        if (hasBook && target && target.genre === slot.genre && target.title === slot.title) {
+          const totalEstMs = target.targetDurationMs || (sessionMin * 60 * 1000);
+          const estStr = formatDurationKorean(totalEstMs);
+          const slidePosText = `${target.targetSlideIdx + 1}/${target.targetTotalSlidesInNode || 1}P`;
+          const endNote = target.completedAll ? " (도서 끝까지)" : "";
+          const liveRemMs = getRemainingMsToTarget(target);
+          const remMs = isDone
+            ? 0
+            : (liveRemMs !== null ? liveRemMs : (typeof target.lastRemainingMs === "number" ? target.lastRemainingMs : totalEstMs));
+          const remStr = formatDurationKorean(remMs);
+          const progressPct = isDone
+            ? 100
+            : Math.max(0, Math.min(99, Math.round((1 - remMs / Math.max(1, totalEstMs)) * 100)));
+          const statusNote = isDone
+            ? `<span class="ml-1 text-[10px] font-bold text-emerald-700">✓ 목표 도달</span>`
+            : `<span class="ml-1 text-[10px] font-bold text-amber-700">· 남은 약 ${remStr}</span>`;
+          targetHtml = `
+            <div class="mt-1.5 text-[11px] bg-stone-50 border border-stone-200 rounded-lg px-2 py-1.5 text-stone-700 space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <div class="truncate">
+                  <i class="fa-solid fa-flag-checkered text-emerald-600 mr-1"></i>
+                  <strong>목표:</strong> ${escapeHtml(target.targetNodeTitle)} (${slidePosText}${endNote}) · 총 약 ${estStr}${statusNote}
+                </div>
+                <button type="button" onclick="recalculateCurrentSlotTarget(${idx})" class="text-[10px] text-indigo-600 hover:underline flex-shrink-0 font-bold" title="현재 읽고 있는 위치부터 목표를 다시 계산합니다">
+                  재계산
+                </button>
+              </div>
+              <div class="w-full h-1 bg-stone-200 rounded-full overflow-hidden">
+                <div class="h-full ${isDone ? "bg-emerald-600" : "bg-amber-500"} transition-all duration-300" style="width: ${progressPct}%"></div>
+              </div>
+            </div>
+          `;
+        } else if (hasBook) {
+          targetHtml = `
+            <div class="mt-1.5 text-[11px] bg-amber-50/70 border border-amber-200 rounded-lg px-2 py-1 text-amber-800">
+              <i class="fa-regular fa-compass mr-1"></i>[이어 읽기]를 누르면 책갈피 기준 <strong>약 ${sessionMin}분 목표 위치</strong>가 자동 지정됩니다.
+            </div>
+          `;
+        }
+
+        return `
+          <div class="p-3 rounded-xl border transition space-y-1 ${
+            isDone ? "bg-emerald-50/70 border-emerald-200" : "bg-white border-stone-200"
+          }">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                <input type="checkbox" ${isDone ? "checked" : ""} onchange="togglePlanSessionDone(${idx})"
+                  class="mt-1 w-4 h-4 accent-emerald-600 cursor-pointer flex-shrink-0">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="font-bold text-stone-800">${slot.label}</span>
+                    <span class="text-[10px] text-stone-500">(${sessionMin}분 ${restNote})</span>
+                    ${kdcTag}
+                    ${badgeHtml}
+                  </div>
+                  <div class="text-xs sm:text-sm font-bold truncate mt-0.5 ${isDone ? "line-through text-stone-400" : "text-stone-900"}">
+                    ${hasBook ? escapeHtml(slot.title) : "도서를 배정해주세요"}
+                  </div>
+                </div>
+              </div>
+              <button type="button" ${hasBook ? "" : "disabled"}
+                onclick="openBookFromPlan('${safeGenre}', '${safeTitle}')"
+                class="px-3 py-1.5 rounded-lg text-[11px] font-bold flex-shrink-0 transition ${
+                  hasBook
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                    : "bg-stone-100 text-stone-400 cursor-not-allowed"
+                }">
+                이어 읽기
+              </button>
+            </div>
+            ${targetHtml}
+          </div>
+        `;
+      }).join("");
+    }
+
     window.addEventListener("DOMContentLoaded", () => {
       initGenreDropdown();
       updateUserLoginUI();
@@ -7168,11 +7882,20 @@
       setupPrimaryBulletWheelScroll();
       setupAutoCrossDeviceSync();
       updateAdminUI();
+      if (typeof updatePlanHeaderBadge === "function") updatePlanHeaderBadge();
       if ("speechSynthesis" in window) {
         populateTTSVoiceSelectors();
         window.speechSynthesis.addEventListener("voiceschanged", populateTTSVoiceSelectors);
       }
     });
   </script>
+  <!-- 독서 계획 목표 달성 토스트 알림 -->
+  <div id="planToast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] hidden pointer-events-none">
+    <div class="bg-emerald-700 text-white px-4 py-2.5 rounded-xl shadow-xl border border-emerald-500 text-xs sm:text-sm font-bold flex items-center gap-2">
+      <i class="fa-solid fa-circle-check text-amber-300"></i>
+      <span id="planToastText"></span>
+    </div>
+  </div>
+
 </body>
 </html>
