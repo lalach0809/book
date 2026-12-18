@@ -6428,6 +6428,7 @@
       if (titleToRead) {
         const titleLangSegs = splitTextByLanguage(titleToRead);
         titleLangSegs.forEach(s => {
+          if (s.lang === "en-US") return; // 영어 단어는 TTS 읽기 제외
           segments.push({
             lang: s.lang,
             text: s.text,
@@ -6452,6 +6453,7 @@
         if (cleanedLine) {
           const langSegs = splitTextByLanguage(cleanedLine);
           langSegs.forEach(s => {
+            if (s.lang === "en-US") return; // 영어 단어는 TTS 읽기 제외
             segments.push({
               lang: s.lang,
               text: s.text,
