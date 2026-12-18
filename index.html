@@ -3494,134 +3494,6 @@
     }
 
 
-    // =========================================================================
-    // 슬라이드 내용 기반 한 문장 핵심 정리 자동 생성 기능
-    // =========================================================================
-    function hasKoreanBatchim(word) {
-      if (!word) return false;
-      const lastChar = word.trim().slice(-1);
-      const code = lastChar.charCodeAt(0);
-      if (code >= 0xAC00 && code <= 0xD7A3) {
-        return (code - 0xAC00) % 28 !== 0;
-      }
-      return false;
-    }
-
-    function appendParticle(word, withBatchim, withoutBatchim) {
-      return `${word}${hasKoreanBatchim(word) ? withBatchim : withoutBatchim}`;
-    }
-
-    function cleanSentenceFragment(raw) {
-      if (!raw) return "";
-      let t = stripMarkdownForPrompterCount(raw);
-      t = t.replace(/[()\[\]{}"'“”‘’]/g, "")
-           .replace(/\s*->\s*/g, " → ")
-           .replace(/\s+/g, " ")
-           .replace(/[.!?…]+$/g, "")
-           .trim();
-      return t;
-    }
-
-    function truncatePhrase(text, maxLen = 48) {
-      const s = (text || "").trim();
-      if (s.length <= maxLen) return s;
-      const cut = s.slice(0, maxLen);
-      const lastSpace = cut.lastIndexOf(" ");
-      return (lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trim();
-    }
-
-    function generateOneSentenceSummary(node, slide) {
-      const nodeTitle = cleanSentenceFragment((node && (node.originalTitle || node.title)) || "");
-      const slideTitle = cleanSentenceFragment((slide && slide.title) || "");
-      const rawBody = (slide && slide.body) || "";
-      if (!rawBody.trim() && !slideTitle) return "";
-
-      const lines = rawBody.split(/\r?\n/).filter(l => l.trim() && !/^(\-\-\-|\*\*\*|___)$/.test(l.trim()) && !l.trim().startsWith("```"));
-      const primaryBullets = [];
-      const highlightedPhrases = [];
-      let conclusionLine = "";
-
-      // 볼드/하이라이트 핵심 키워드 수집
-      const boldMatches = rawBody.matchAll(/\*\*([^*\n]{2,36})\*\*|==([^=\n]{2,36})==/g);
-      for (const m of boldMatches) {
-        const clean = cleanSentenceFragment(m[1] || m[2]);
-        if (clean && !highlightedPhrases.includes(clean)) {
-          highlightedPhrases.push(clean);
-        }
-      }
-
-      // 줄 단위 분석: 결론 문장 및 최상위 글머리 추출
-      lines.forEach(rawLine => {
-        const leading = rawLine.match(/^[\t ]*/)[0];
-        const isTopLevel = leading.length < 2;
-        const cleaned = cleanSentenceFragment(rawLine);
-        if (!cleaned || cleaned.length < 4) return;
-
-        if (!conclusionLine && /^(결론|핵심|요약|정리|즉|따라서|결국)\s*[:：]?\s*/.test(cleaned)) {
-          conclusionLine = cleaned.replace(/^(결론|핵심|요약|정리)\s*[:：]\s*/, "").trim();
-        }
-        if (isTopLevel) {
-          primaryBullets.push(cleaned);
-        }
-      });
-
-      const allCleanLines = lines.map(cleanSentenceFragment).filter(s => s && s.length >= 4);
-      const topic = slideTitle || nodeTitle || "";
-
-      // 1) 명시적 결론/요약 문장이 있는 경우
-      if (conclusionLine) {
-        const bodyPart = truncatePhrase(conclusionLine, 82);
-        return topic && !bodyPart.includes(topic)
-          ? `${topic}의 핵심은 '${bodyPart}'로 정리됩니다.`
-          : `${bodyPart}.`;
-      }
-
-      // 2) 최상위 글머리 또는 본문 줄이 2개 이상인 경우
-      const sourceLines = primaryBullets.length >= 2 ? primaryBullets : allCleanLines;
-      if (sourceLines.length >= 2) {
-        const first = truncatePhrase(sourceLines[0].replace(/^([^:：]{2,20})[:：]\s*/, "$1 - "), 36);
-        const second = truncatePhrase(sourceLines[sourceLines.length - 1].replace(/^([^:：]{2,20})[:：]\s*/, "$1 - "), 36);
-        if (topic) {
-          return `${appendParticle(topic, "은", "는")} ${appendParticle(`'${first}'`, "과", "와")} '${second}'의 내용을 중심으로 설명합니다.`;
-        }
-        return `이 슬라이드는 ${appendParticle(`'${first}'`, "과", "와")} '${second}'의 내용을 중심으로 다룹니다.`;
-      }
-
-      // 3) 강조 키워드(볼드/하이라이트)가 2개 이상인 경우
-      if (highlightedPhrases.length >= 2) {
-        const p1 = truncatePhrase(highlightedPhrases[0], 26);
-        const p2 = truncatePhrase(highlightedPhrases[1], 26);
-        if (topic) {
-          return `${appendParticle(topic, "은", "는")} '${p1}' 및 '${p2}' 개념을 통해 핵심을 정리합니다.`;
-        }
-        return `이 슬라이드의 핵심 개념은 ${appendParticle(`'${p1}'`, "과", "와")} '${p2}'입니다.`;
-      }
-
-      // 4) 단일 문장/줄만 있는 경우
-      const single = truncatePhrase(sourceLines[0] || highlightedPhrases[0] || topic, 86);
-      if (topic && single && single !== topic && !single.includes(topic)) {
-        return `${topic}의 핵심 내용은 '${single}'입니다.`;
-      }
-      return single ? `${single}.` : "";
-    }
-
-    function buildSlideSummaryCardHtml(node, slide) {
-      const summary = generateOneSentenceSummary(node, slide);
-      if (!summary) return "";
-
-      return `
-        <div id="slideSummaryBox" class="mt-7 p-3.5 sm:p-4 rounded-xl bg-[#f4efe6] border border-[#e4dccb] border-l-4 border-l-emerald-600 shadow-2xs space-y-1.5">
-          <div class="flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-900">
-            <i class="fa-solid fa-align-left text-emerald-600"></i>
-            <span>한 문장 정리</span>
-          </div>
-          <p class="text-[11px] sm:text-xs md:text-[13px] text-stone-800 font-medium leading-relaxed">
-            ${escapeHtml(summary)}
-          </p>
-        </div>
-      `;
-    }
-
     function renderSlideViewer() {
       if (!selectedLeafNode) return;
 
@@ -3768,8 +3640,7 @@
 
       const contentElem = document.getElementById("slideContent");
       if (contentElem) {
-        const summaryCardHtml = buildSlideSummaryCardHtml(node, cur);
-        contentElem.innerHTML = renderNotionFormattedText(cur.body || "") + summaryCardHtml + completeButtonHtml + "<div class='h-4'></div>";
+        contentElem.innerHTML = renderNotionFormattedText(cur.body || "") + completeButtonHtml + "<div class='h-4'></div>";
         contentElem.scrollTop = 0;
         lastScrolledPrimaryAnchor = null;
       }
