@@ -186,6 +186,25 @@
       border-radius: 3px;
     }
 
+    /* 슬라이드 필기(형광펜/펜) 캔버스 오버레이 */
+    #slideContent {
+      position: relative;
+    }
+    .slide-ink-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 20;
+      pointer-events: none;
+      touch-action: pan-y;
+    }
+    .slide-ink-canvas.ink-drawing-active {
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+
     /* 갤럭시 Z 폴드 5 메인(펼친) 디스플레이 (CSS 폭 약 673~860px) 및 태블릿 최적화 */
     @media (max-width: 1024px) {
       #slideContent {
@@ -522,6 +541,25 @@
               <i class="fa-solid fa-podcast text-blue-600 text-xs"></i>
               <span id="ttsPrompterStatusText" class="hidden sm:inline text-[10px]">TTS프롬프터</span>
             </button>
+
+            <!-- 형광펜 / 펜 필기 도구 (PC: 마우스, 안드로이드: 펜) -->
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <button type="button" onclick="toggleInkTool('highlighter')" id="btnInkHighlighter" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300 shadow-2xs" title="형광펜 밑줄 (PC: 마우스 / 안드로이드: 펜)">
+                <i class="fa-solid fa-highlighter text-amber-500 text-xs"></i>
+                <span class="hidden sm:inline text-[10px]">형광펜</span>
+              </button>
+              <button type="button" onclick="toggleInkTool('pen')" id="btnInkPen" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 shadow-2xs" title="펜 낙서 (PC: 마우스 / 안드로이드: 펜)">
+                <i class="fa-solid fa-pen-nib text-rose-600 text-xs"></i>
+                <span class="hidden sm:inline text-[10px]">펜</span>
+              </button>
+              <button type="button" onclick="toggleInkAutoSave()" id="btnInkAutoSave" class="hidden px-1.5 py-1 text-[10px] font-bold rounded-lg border transition items-center gap-1 bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 shadow-2xs" title="기기 내 필기 자동 저장 ON/OFF">
+                <i id="inkAutoSaveIcon" class="fa-solid fa-floppy-disk text-[10px]"></i>
+                <span id="inkAutoSaveText" class="hidden md:inline">자동저장 ON</span>
+              </button>
+              <button type="button" onclick="clearCurrentSlideInk()" id="btnInkClear" class="hidden px-1.5 py-1 text-[10px] font-bold rounded-lg border transition items-center gap-1 bg-white text-stone-500 border-stone-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 shadow-2xs" title="현재 슬라이드 필기 모두 지우기">
+                <i class="fa-solid fa-eraser text-[10px]"></i>
+              </button>
+            </div>
 
 
             <div class="bg-[#faf8f5] border border-[#dcd5c7] px-2.5 py-0.5 rounded-lg text-[11px] font-semibold text-stone-700 shadow-2xs flex items-center gap-1">
@@ -1898,6 +1936,12 @@
       activeTargetBookKey = "";
       stopTTS();
       stopPrompter();
+      if (typeof lastInkSlideKey !== "undefined" && lastInkSlideKey) {
+        clearInkStorageByKey(lastInkSlideKey);
+        lastInkSlideKey = null;
+        inkStrokes = [];
+        if (typeof updateInkToolbarUI === "function") updateInkToolbarUI();
+      }
       const bookDropdown = document.getElementById("bookSelectDropdown");
       const sContent = document.getElementById("slideContent");
       const treeCont = document.getElementById("treeContainer");
@@ -3619,9 +3663,10 @@
 
       const contentElem = document.getElementById("slideContent");
       if (contentElem) {
-        contentElem.innerHTML = renderNotionFormattedText(cur.body || "") + completeButtonHtml + "<div class='h-4'></div>";
+        contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full">${renderNotionFormattedText(cur.body || "")}${completeButtonHtml}<div class='h-4'></div><canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
         contentElem.scrollTop = 0;
         lastScrolledPrimaryAnchor = null;
+        initSlideInkCanvas();
       }
 
       const allNodes = getFlattenedSlideNodes();
@@ -4554,7 +4599,7 @@
       }, { passive: true });
 
       cardEl.addEventListener("touchend", (e) => {
-        if ((!isPrompterActive && !isTTSPrompterActive) || isInlineEditing || isMultiTouch) return;
+        if ((!isPrompterActive && !isTTSPrompterActive) || isInlineEditing || isMultiTouch || inkTool !== "none") return;
         if (e.target.closest("button, a, input, textarea, select, #prompterGuideBanner")) return;
 
         const touch = e.changedTouches[0];
@@ -4764,6 +4809,7 @@
       }
       stopTTS();
       stopPrompter();
+      setInkTool("none");
       isInlineEditing = true;
 
       const cur = selectedLeafNode.slides[currentSlideIdx];
@@ -5744,6 +5790,7 @@
           isPlanEditMode = false;
           updateUserLoginUI();
           if (typeof updatePlanHeaderBadge === "function") updatePlanHeaderBadge();
+      if (typeof updateInkToolbarUI === "function") updateInkToolbarUI();
           updateBookDropdownTrigger();
           if (isBookDropdownOpen) renderBookDropdownList();
           renderSlideViewer();
@@ -6966,13 +7013,17 @@
       let touchStartY = 0;
 
       touchArea.addEventListener('touchstart', (e) => {
-        if (isInlineEditing) return;
-        touchStartX = e.changedTouches[0].screenX;
-        touchStartY = e.changedTouches[0].screenY;
+        if (isInlineEditing || isInkDrawingInProgress) return;
+        const firstTouch = e.changedTouches[0];
+        if (firstTouch && firstTouch.touchType === "stylus") return;
+        touchStartX = firstTouch.screenX;
+        touchStartY = firstTouch.screenY;
       }, { passive: true });
 
       touchArea.addEventListener('touchend', (e) => {
-        if (isInlineEditing) return;
+        if (isInlineEditing || isInkDrawingInProgress) return;
+        const endTouch = e.changedTouches[0];
+        if (endTouch && endTouch.touchType === "stylus") return;
         const touchEndX = e.changedTouches[0].screenX;
         const touchEndY = e.changedTouches[0].screenY;
         const diffX = touchEndX - touchStartX;
@@ -7132,6 +7183,10 @@
         }
         if (isPrompterActive) {
           stopPrompter();
+          return;
+        }
+        if (inkTool !== "none") {
+          setInkTool("none");
           return;
         }
       }
@@ -8379,6 +8434,364 @@
 
       bodyEl.innerHTML = buildTodayBibleSectionHtml() + booksHtml;
     }
+
+    // =========================================================================
+    // 슬라이드 필기 (형광펜 / 펜) 및 기기 내 자동 저장
+    // - PC: 마우스 드래그 / 안드로이드: 펜(Stylus) 입력 전용 (손가락은 스크롤 유지)
+    // =========================================================================
+    let inkTool = "none"; // "none" | "highlighter" | "pen"
+    let inkAutoSaveEnabled = localStorage.getItem("BOOK_INK_AUTOSAVE") !== "false";
+    let inkStrokes = [];
+    let inkSessionMemory = {};
+    let isInkDrawingInProgress = false;
+    let activeInkPointerId = null;
+    let currentInkStroke = null;
+    let inkResizeTimer = null;
+    let lastInkSlideKey = null;
+
+    function getCurrentSlideInkKey() {
+      if (!selectedGenre || !currentBookData.title || !selectedLeafNode) return null;
+      return `BOOK_INK_V1_${selectedGenre}_${currentBookData.title}_${selectedLeafNode.id}_${currentSlideIdx}`;
+    }
+
+    function loadSlideInkStrokes() {
+      const key = getCurrentSlideInkKey();
+      if (!key) return [];
+      if (inkAutoSaveEnabled) {
+        try {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              inkSessionMemory[key] = parsed;
+              return parsed;
+            }
+          }
+        } catch (e) {}
+      }
+      if (Array.isArray(inkSessionMemory[key])) {
+        return inkSessionMemory[key];
+      }
+      try {
+        const fallbackRaw = localStorage.getItem(key);
+        if (fallbackRaw) {
+          const parsed = JSON.parse(fallbackRaw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [];
+    }
+
+    function saveSlideInkStrokes() {
+      const key = getCurrentSlideInkKey();
+      if (!key) return;
+      inkSessionMemory[key] = inkStrokes;
+      if (!inkAutoSaveEnabled) return;
+      try {
+        if (inkStrokes.length === 0) {
+          localStorage.removeItem(key);
+        } else {
+          safeSetLocalCache(key, JSON.stringify(inkStrokes));
+        }
+      } catch (e) {
+        console.warn("필기 기기 저장 건너뜀:", e);
+      }
+    }
+
+    function setInkTool(nextTool) {
+      inkTool = nextTool || "none";
+      const canvas = document.getElementById("slideInkCanvas");
+      if (canvas) {
+        if (inkTool !== "none") {
+          canvas.classList.add("ink-drawing-active");
+        } else {
+          canvas.classList.remove("ink-drawing-active");
+        }
+      }
+      updateInkToolbarUI();
+    }
+
+    function toggleInkTool(toolName) {
+      if (isInlineEditing) {
+        alert("수정 모드에서는 필기 기능을 사용할 수 없습니다.");
+        return;
+      }
+      if (!selectedLeafNode || !selectedLeafNode.slides || selectedLeafNode.slides.length === 0) {
+        alert("필기할 슬라이드 내용이 없습니다.");
+        return;
+      }
+      setInkTool(inkTool === toolName ? "none" : toolName);
+    }
+
+    function toggleInkAutoSave() {
+      inkAutoSaveEnabled = !inkAutoSaveEnabled;
+      try {
+        localStorage.setItem("BOOK_INK_AUTOSAVE", String(inkAutoSaveEnabled));
+      } catch (e) {}
+      if (inkAutoSaveEnabled && inkStrokes.length > 0) {
+        saveSlideInkStrokes();
+      }
+      updateInkToolbarUI();
+    }
+
+    function clearCurrentSlideInk() {
+      const key = getCurrentSlideInkKey();
+      if (!key) return;
+      if (inkStrokes.length === 0) return;
+      if (!confirm("현재 슬라이드의 형광펜·펜 필기를 모두 지우시겠습니까?")) return;
+      inkStrokes = [];
+      delete inkSessionMemory[key];
+      try {
+        localStorage.removeItem(key);
+      } catch (e) {}
+      redrawSlideInkCanvas();
+      updateInkToolbarUI();
+    }
+
+    function updateInkToolbarUI() {
+      const btnH = document.getElementById("btnInkHighlighter");
+      const btnP = document.getElementById("btnInkPen");
+      const btnAuto = document.getElementById("btnInkAutoSave");
+      const autoIcon = document.getElementById("inkAutoSaveIcon");
+      const autoText = document.getElementById("inkAutoSaveText");
+      const btnClear = document.getElementById("btnInkClear");
+
+      if (btnH) {
+        if (inkTool === "highlighter") {
+          btnH.className = "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-amber-400 text-stone-900 border-amber-500 shadow-xs";
+          const icon = btnH.querySelector("i");
+          if (icon) icon.className = "fa-solid fa-highlighter text-stone-900 text-xs";
+        } else {
+          btnH.className = "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-amber-50 hover:text-amber-700 hover:border-amber-300 shadow-2xs";
+          const icon = btnH.querySelector("i");
+          if (icon) icon.className = "fa-solid fa-highlighter text-amber-500 text-xs";
+        }
+      }
+
+      if (btnP) {
+        if (inkTool === "pen") {
+          btnP.className = "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-rose-600 text-white border-rose-700 shadow-xs";
+          const icon = btnP.querySelector("i");
+          if (icon) icon.className = "fa-solid fa-pen-nib text-white text-xs";
+        } else {
+          btnP.className = "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 shadow-2xs";
+          const icon = btnP.querySelector("i");
+          if (icon) icon.className = "fa-solid fa-pen-nib text-rose-600 text-xs";
+        }
+      }
+
+      if (btnAuto) {
+        if (inkTool !== "none") {
+          btnAuto.classList.remove("hidden");
+          btnAuto.classList.add("flex");
+          if (inkAutoSaveEnabled) {
+            btnAuto.className = "px-1.5 py-1 text-[10px] font-bold rounded-lg border transition flex items-center gap-1 bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 shadow-2xs";
+            if (autoIcon) autoIcon.className = "fa-solid fa-floppy-disk text-emerald-600 text-[10px]";
+            if (autoText) autoText.textContent = "자동저장 ON";
+            btnAuto.title = "기기 내 자동 저장 켜짐 (클릭 시 끄기)";
+          } else {
+            btnAuto.className = "px-1.5 py-1 text-[10px] font-bold rounded-lg border transition flex items-center gap-1 bg-stone-100 text-stone-500 border-stone-300 hover:bg-stone-200 shadow-2xs";
+            if (autoIcon) autoIcon.className = "fa-regular fa-floppy-disk text-stone-400 text-[10px]";
+            if (autoText) autoText.textContent = "자동저장 OFF";
+            btnAuto.title = "기기 내 자동 저장 꺼짐 (클릭 시 켜기)";
+          }
+        } else {
+          btnAuto.classList.add("hidden");
+          btnAuto.classList.remove("flex");
+        }
+      }
+
+      if (btnClear) {
+        if (inkStrokes.length > 0) {
+          btnClear.classList.remove("hidden");
+          btnClear.classList.add("flex");
+        } else {
+          btnClear.classList.add("hidden");
+          btnClear.classList.remove("flex");
+        }
+      }
+    }
+
+    function applyInkStrokeStyle(ctx, toolType) {
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (toolType === "highlighter") {
+        ctx.globalCompositeOperation = "multiply";
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.42)";
+        ctx.lineWidth = 14;
+      } else {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.strokeStyle = "#dc2626";
+        ctx.lineWidth = 2.2;
+      }
+    }
+
+    function drawSingleInkStroke(ctx, stroke, width, height) {
+      if (!stroke || !Array.isArray(stroke.points) || stroke.points.length === 0) return;
+      ctx.save();
+      applyInkStrokeStyle(ctx, stroke.tool);
+      ctx.beginPath();
+      const first = stroke.points[0];
+      ctx.moveTo(first[0] * width, first[1] * height);
+      if (stroke.points.length === 1) {
+        ctx.lineTo(first[0] * width + 0.1, first[1] * height + 0.1);
+      } else {
+        for (let i = 1; i < stroke.points.length; i++) {
+          const pt = stroke.points[i];
+          ctx.lineTo(pt[0] * width, pt[1] * height);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function redrawSlideInkCanvas() {
+      const canvas = document.getElementById("slideInkCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = canvas.width / dpr;
+      const cssH = canvas.height / dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+      for (const stroke of inkStrokes) {
+        drawSingleInkStroke(ctx, stroke, cssW, cssH);
+      }
+    }
+
+    function resizeAndRedrawSlideInkCanvas() {
+      const wrapper = document.getElementById("slideBodyWrapper");
+      const canvas = document.getElementById("slideInkCanvas");
+      if (!wrapper || !canvas) return;
+      const cssW = Math.max(1, wrapper.clientWidth);
+      const cssH = Math.max(1, wrapper.scrollHeight);
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+      }
+      redrawSlideInkCanvas();
+    }
+
+    function clearInkStorageByKey(key) {
+      if (!key) return;
+      delete inkSessionMemory[key];
+      try {
+        localStorage.removeItem(key);
+      } catch (e) {}
+    }
+
+    function initSlideInkCanvas() {
+      const canvas = document.getElementById("slideInkCanvas");
+      if (!canvas) return;
+
+      const currentKey = getCurrentSlideInkKey();
+      if (lastInkSlideKey && lastInkSlideKey !== currentKey) {
+        clearInkStorageByKey(lastInkSlideKey);
+      }
+      lastInkSlideKey = currentKey;
+
+      isInkDrawingInProgress = false;
+      activeInkPointerId = null;
+      currentInkStroke = null;
+      inkStrokes = loadSlideInkStrokes();
+
+      if (inkTool !== "none") {
+        canvas.classList.add("ink-drawing-active");
+      } else {
+        canvas.classList.remove("ink-drawing-active");
+      }
+
+      const getNormalizedPoint = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const w = Math.max(1, rect.width);
+        const h = Math.max(1, rect.height);
+        return [
+          Math.max(0, Math.min(1, (e.clientX - rect.left) / w)),
+          Math.max(0, Math.min(1, (e.clientY - rect.top) / h))
+        ];
+      };
+
+      // 안드로이드 스타일러스(S펜) 터치 시 브라우저 기본 스크롤 개입 방지 (손가락 터치는 스크롤 허용)
+      canvas.addEventListener("touchstart", (e) => {
+        if (inkTool === "none") return;
+        const t = e.touches && e.touches[0];
+        if (t && t.touchType === "stylus") {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      canvas.addEventListener("touchmove", (e) => {
+        if (inkTool === "none") return;
+        const t = e.touches && e.touches[0];
+        if (t && t.touchType === "stylus") {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (inkTool === "none" || isInlineEditing) return;
+        // PC는 마우스 좌클릭, 안드로이드는 펜(pen) 입력만 허용 (손가락 touch는 스크롤 유지)
+        if (e.pointerType === "touch") return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+
+        e.preventDefault();
+        isInkDrawingInProgress = true;
+        activeInkPointerId = e.pointerId;
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (err) {}
+
+        const pt = getNormalizedPoint(e);
+        currentInkStroke = { tool: inkTool, points: [pt] };
+        inkStrokes.push(currentInkStroke);
+        redrawSlideInkCanvas();
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!isInkDrawingInProgress || e.pointerId !== activeInkPointerId || !currentInkStroke) return;
+        e.preventDefault();
+        const pt = getNormalizedPoint(e);
+        const prev = currentInkStroke.points[currentInkStroke.points.length - 1];
+        const rect = canvas.getBoundingClientRect();
+        const dx = (pt[0] - prev[0]) * rect.width;
+        const dy = (pt[1] - prev[1]) * rect.height;
+        if (dx * dx + dy * dy < 2.25) return; // 1.5px 미만 미세 떨림 필터링
+
+        currentInkStroke.points.push(pt);
+        redrawSlideInkCanvas();
+      });
+
+      const finishInkStroke = (e) => {
+        if (!isInkDrawingInProgress || e.pointerId !== activeInkPointerId) return;
+        isInkDrawingInProgress = false;
+        activeInkPointerId = null;
+        currentInkStroke = null;
+        try {
+          if (canvas.hasPointerCapture(e.pointerId)) {
+            canvas.releasePointerCapture(e.pointerId);
+          }
+        } catch (err) {}
+        saveSlideInkStrokes();
+        updateInkToolbarUI();
+      };
+
+      canvas.addEventListener("pointerup", finishInkStroke);
+      canvas.addEventListener("pointercancel", finishInkStroke);
+
+      requestAnimationFrame(() => {
+        resizeAndRedrawSlideInkCanvas();
+        updateInkToolbarUI();
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      if (inkResizeTimer) clearTimeout(inkResizeTimer);
+      inkResizeTimer = setTimeout(() => {
+        resizeAndRedrawSlideInkCanvas();
+      }, 150);
+    });
 
     window.addEventListener("DOMContentLoaded", () => {
       initGenreDropdown();
