@@ -187,8 +187,10 @@
     }
 
     /* 슬라이드 필기(형광펜/펜) 캔버스 오버레이 */
+    #slideTouchArea,
     #slideContent {
       position: relative;
+      touch-action: pan-y;
     }
     .slide-ink-canvas {
       position: absolute;
@@ -7005,45 +7007,55 @@
       setCol(currentBookData.tree);
       renderTree(currentBookData.tree);
     }
-function setupSwipeGesture() {
-  const touchArea = document.getElementById("slideTouchArea");
-  if (!touchArea) return;
+    function setupSwipeGesture() {
+      const touchArea = document.getElementById("slideTouchArea");
+      if (!touchArea) return;
 
-  let swipePointerId = null;
-  let startX = 0;
-  let startY = 0;
+      let swipePointerId = null;
+      let startX = 0;
+      let startY = 0;
 
-  touchArea.addEventListener("pointerdown", (e) => {
-    // 수정 모드, 필기 도구 활성화 상태, 필기 진행 중, 펜/마우스 입력은 스와이프 무시
-    if (isInlineEditing || inkTool !== "none" || isInkDrawingInProgress) return;
-    if (e.pointerType !== "touch") return;
-    if (e.target.closest("button, a, input, textarea, select")) return;
+      touchArea.addEventListener("pointerdown", (e) => {
+        // 펜 입력이나 두 손가락 이상 동시 터치 시 진행 중이던 스와이프 취소
+        if (e.pointerType !== "touch") {
+          swipePointerId = null;
+          return;
+        }
+        if (isInlineEditing || isInkDrawingInProgress) return;
+        if (e.target.closest("button, a, input, textarea, select, .notion-code")) return;
 
-    swipePointerId = e.pointerId;
-    startX = e.clientX;
-    startY = e.clientY;
-  }, { passive: true });
+        if (swipePointerId !== null) {
+          swipePointerId = null;
+          return;
+        }
 
-  touchArea.addEventListener("pointerup", (e) => {
-    if (swipePointerId === null || e.pointerId !== swipePointerId) return;
-    swipePointerId = null;
+        swipePointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+      }, { passive: true });
 
-    if (isInlineEditing || inkTool !== "none" || isInkDrawingInProgress) return;
-    if (e.pointerType !== "touch") return;
+      touchArea.addEventListener("pointerup", (e) => {
+        if (swipePointerId === null || e.pointerId !== swipePointerId) return;
+        swipePointerId = null;
 
-    const diffX = e.clientX - startX;
-    const diffY = e.clientY - startY;
+        if (isInlineEditing || isInkDrawingInProgress) return;
+        if (e.pointerType !== "touch") return;
 
-    if (Math.abs(diffX) > Math.abs(diffY) * 1.5 && Math.abs(diffX) > 50) {
-      if (diffX > 0) navigateSlide(-1);
-      else navigateSlide(1);
+        const diffX = e.clientX - startX;
+        const diffY = e.clientY - startY;
+
+        if (Math.abs(diffX) > Math.abs(diffY) * 1.5 && Math.abs(diffX) > 40) {
+          if (diffX > 0) navigateSlide(-1);
+          else navigateSlide(1);
+        }
+      }, { passive: true });
+
+      touchArea.addEventListener("pointercancel", (e) => {
+        if (e.pointerId === swipePointerId) {
+          swipePointerId = null;
+        }
+      }, { passive: true });
     }
-  }, { passive: true });
-
-  touchArea.addEventListener("pointercancel", () => {
-    swipePointerId = null;
-  }, { passive: true });
-}
     function toggleMobileSidebar() {
       const sidebar = document.getElementById("mainSidebar");
       const backdrop = document.getElementById("mobileBackdrop");
