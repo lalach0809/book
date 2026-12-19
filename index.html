@@ -42,15 +42,10 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.9);
     }
 
-    /* 음성 읽기(TTS) 현재 낭독 라인 강조 스타일 */
+    /* 프롬프터/TTS프롬프터 라인 블록 기본 스타일 */
     .tts-line-block {
       border-radius: 6px;
       transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
-    }
-    .tts-active-line {
-      background-color: rgba(253, 224, 71, 0.42) !important;
-      box-shadow: -4px 0 0 0 #d97706, 4px 0 0 0 rgba(253, 224, 71, 0.42);
-      border-radius: 4px;
     }
 
     /* 프롬프터 모드 전용 스타일 */
@@ -534,16 +529,6 @@
               <span id="ttsPrompterStatusText" class="hidden sm:inline text-[10px]">TTS프롬프터</span>
             </button>
 
-            <!-- 음성 읽기(TTS) 버튼 그룹 -->
-            <div class="flex items-center bg-[#faf8f5] border border-[#dcd5c7] rounded-lg overflow-hidden shadow-2xs">
-              <button onclick="toggleTTS()" id="btnTTSPlay" class="px-2 py-1 text-[11px] font-bold text-stone-600 hover:bg-emerald-50 hover:text-emerald-700 flex items-center gap-1 transition" title="음성 낭독">
-                <i id="ttsPlayIcon" class="fa-solid fa-volume-high text-emerald-600 text-xs"></i>
-                <span id="ttsStatusText" class="hidden sm:inline text-[10px]">읽기</span>
-              </button>
-              <button onclick="stopTTS()" id="btnTTSStop" class="px-1.5 py-1 text-[11px] text-stone-400 hover:bg-rose-50 hover:text-rose-600 border-l border-[#e5dec9] flex items-center justify-center transition" title="정지">
-                <i class="fa-solid fa-stop text-xs"></i>
-              </button>
-            </div>
 
             <div class="bg-[#faf8f5] border border-[#dcd5c7] px-2.5 py-0.5 rounded-lg text-[11px] font-semibold text-stone-700 shadow-2xs flex items-center gap-1">
               <i class="fa-regular fa-clone text-emerald-700 text-[10px]"></i>
@@ -834,7 +819,7 @@
           </div>
 
           <p class="text-[10px] text-stone-500 leading-relaxed">
-            현재 브라우저·기기에 설치된 성우 목록이 표시되며, 저장 시 <strong>읽기(TTS)</strong>와 <strong>TTS프롬프터</strong>에 모두 적용됩니다.
+            현재 브라우저·기기에 설치된 성우 목록이 표시되며, 저장 시 <strong>TTS프롬프터</strong>에 적용됩니다.
           </p>
         </div>
 
@@ -3394,14 +3379,6 @@
           label: `TTS프롬프터 ${speedName}(${selectedRate.toFixed(1)}x)`
         };
       }
-      if (isTTSPlaying || isTTSPaused) {
-        return {
-          mode: "tts",
-          stepMs: selectedMs,
-          rate: 1.25,
-          label: "TTS 읽기(1.25x)"
-        };
-      }
       return {
         mode: "default",
         stepMs: selectedMs,
@@ -3517,9 +3494,6 @@
       } else if (profile.mode === "tts_prompter") {
         badgeStyle = "text-blue-800 bg-blue-50 border-blue-200";
         iconClass = "fa-solid fa-podcast text-blue-600";
-      } else if (profile.mode === "tts") {
-        badgeStyle = "text-emerald-800 bg-emerald-50 border-emerald-200";
-        iconClass = "fa-solid fa-volume-high text-emerald-600";
       } else {
         badgeStyle = "text-stone-700 bg-stone-100 border-stone-200";
         iconClass = "fa-regular fa-clock text-stone-500";
@@ -3528,7 +3502,7 @@
       timeElem.className = `font-bold px-1.5 py-0.5 rounded border truncate flex-shrink-0 ${badgeStyle}`;
       timeElem.innerHTML = `<i class="${iconClass} mr-0.5"></i><span class="hidden md:inline">남은 </span>${remStr} / ${totalStr}`;
       let calibNote = "";
-      if (profile.mode === "tts" || profile.mode === "tts_prompter") {
+      if (profile.mode === "tts_prompter") {
         calibNote = isTtsEstimateLocked
           ? " · 속도 보정 고정"
           : ` · 속도 측정 중 (${ttsEstimateSamples.length}/${TTS_ESTIMATE_CALIBRATION_TARGET}줄)`;
@@ -6303,29 +6277,6 @@
     let slideAdvanceTimer = null;
     let ttsOnStartFallbackTimer = null;
 
-    function clearTTSHighlight() {
-      document.querySelectorAll('.tts-active-line').forEach(el => {
-        el.classList.remove('tts-active-line');
-      });
-    }
-
-    function highlightTTSLine(lineTarget) {
-      clearTTSHighlight();
-      if (lineTarget === null || lineTarget === undefined) return;
-
-      let el = null;
-      if (lineTarget === 'title') {
-        el = document.getElementById('slideTitle');
-      } else {
-        el = document.querySelector(`[data-tts-line="${lineTarget}"]`);
-      }
-
-      if (el) {
-        el.classList.add('tts-active-line');
-        scrollSlideElementByPrimaryBullet(el, false);
-      }
-    }
-
     function clearTTSAuxiliaryTimers() {
       if (slideAdvanceTimer) {
         clearTimeout(slideAdvanceTimer);
@@ -6426,7 +6377,7 @@
         updatePrompterPauseUI();
       }
 
-      updateTTSButtonUI(false, true);
+      updateReadingTimeDisplay();
 
       try {
         synth.cancel();
@@ -6449,7 +6400,7 @@
         updatePrompterPauseUI();
       }
 
-      updateTTSButtonUI(true);
+      updateReadingTimeDisplay();
 
       if (pendingNextSlideAutoRead) {
         const includeTitle = pendingNextSlideIncludeTitle;
@@ -6565,39 +6516,9 @@
       pendingNextSlideAutoRead = false;
       isTTSPlaying = true;
       isTTSPaused = false;
-      updateTTSButtonUI(true);
+      updateReadingTimeDisplay();
 
       speakNextSegment(false);
-    }
-
-    function toggleTTS() {
-      if (!('speechSynthesis' in window)) {
-        alert("브라우저가 TTS 기능을 지원하지 않습니다.");
-        return;
-      }
-
-      if (isTTSPrompterActive) {
-        toggleTTSPrompterPause();
-        return;
-      }
-
-      if (isTTSPaused) {
-        resumeTTS();
-        return;
-      }
-
-      if (isTTSPlaying) {
-        pauseTTS();
-        return;
-      }
-
-      if (!selectedLeafNode || !selectedLeafNode.slides || selectedLeafNode.slides.length === 0) {
-        alert("읽을 슬라이드 내용이 없습니다.");
-        return;
-      }
-
-      stopPrompter();
-      startReadingCurrentSlide(true);
     }
 
     function speakNextSegment(isResume = false) {
@@ -6609,7 +6530,6 @@
       }
 
       if (currentSegmentIndex >= ttsSegments.length) {
-        clearTTSHighlight();
         if (isTTSPrompterActive) {
           finishTTSPrompterCurrentLine(false);
           clearPrompterHighlight();
@@ -6691,7 +6611,7 @@
       }
 
       const myGen = ++ttsSpeakGeneration;
-      const rateToUse = isTTSPrompterActive ? ttsPrompterRate : 1.25;
+      const rateToUse = ttsPrompterRate;
 
       segStartOffset = startOff;
       segLastBoundaryCharIndex = 0;
@@ -6702,8 +6622,6 @@
       // 재개 시 오디오 엔진 초기화보다 먼저 하이라이트를 즉시 복원
       if (isTTSPrompterActive) {
         activateTTSPrompterLine(seg.lineTarget, segIdxAtSpeak, isResume);
-      } else {
-        highlightTTSLine(seg.lineTarget);
       }
 
       ttsUtterance = new SpeechSynthesisUtterance(textToSpeak);
@@ -6727,13 +6645,11 @@
         segSpeakStartTime = performance.now();
         isTTSPlaying = true;
         isTTSPaused = false;
-        updateTTSButtonUI(true);
+        updateReadingTimeDisplay();
         if (isTTSPrompterActive) {
           isTTSPrompterPaused = false;
           updatePrompterPauseUI();
           activateTTSPrompterLine(seg.lineTarget, segIdxAtSpeak, isResume);
-        } else {
-          highlightTTSLine(seg.lineTarget);
         }
       };
 
@@ -6771,17 +6687,6 @@
             if (!nextSeg || nextSeg.lineTarget !== seg.lineTarget) {
               finishTTSPrompterCurrentLine(true);
             }
-          } else if (!isTtsEstimateLocked && startOff === 0 && segSpeakStartTime > 0) {
-            let segUnits = 0;
-            for (const ch of Array.from(textToSpeak)) {
-              segUnits += getCharSpeechWeight(ch);
-            }
-            if (segUnits >= 4) {
-              const elapsedMs = performance.now() - segSpeakStartTime;
-              const speakingMs = Math.max(200, elapsedMs - 85);
-              const measuredBase = (speakingMs * rateToUse) / segUnits;
-              recordTtsTimeCalibrationSample(measuredBase);
-            }
           }
           currentSegmentIndex++;
           currentSegCharOffset = 0;
@@ -6799,11 +6704,10 @@
           return;
         }
         console.error("TTS 에러:", e);
-        clearTTSHighlight();
         isTTSPlaying = false;
         isTTSPaused = false;
         currentSegCharOffset = 0;
-        updateTTSButtonUI(false);
+        updateReadingTimeDisplay();
         if (isTTSPrompterActive) {
           clearTTSPrompterTimer();
           isTTSPrompterActive = false;
@@ -6836,7 +6740,6 @@
       currentSegmentIndex = 0;
       currentSegCharOffset = 0;
       segLastBoundaryCharIndex = 0;
-      clearTTSHighlight();
       if (isTTSPrompterActive) {
         clearTTSPrompterTimer();
         isTTSPrompterActive = false;
@@ -6853,30 +6756,9 @@
           window.speechSynthesis.cancel();
         } catch (e) {}
       }
-      updateTTSButtonUI(false);
-    }
-
-    function updateTTSButtonUI(playing, paused = false) {
-      const icon = document.getElementById("ttsPlayIcon");
-      const text = document.getElementById("ttsStatusText");
-      const btn = document.getElementById("btnTTSPlay");
-      if (!icon || !btn) return;
-
-      if (playing) {
-        icon.className = "fa-solid fa-pause text-amber-600 animate-pulse text-xs";
-        if (text) text.textContent = "일시정지";
-        btn.title = "일시정지";
-      } else if (paused) {
-        icon.className = "fa-solid fa-play text-emerald-600 text-xs";
-        if (text) text.textContent = "이어듣기";
-        btn.title = "이어듣기";
-      } else {
-        icon.className = "fa-solid fa-volume-high text-emerald-600 text-xs";
-        if (text) text.textContent = "읽기";
-        btn.title = "본문 듣기";
-      }
       updateReadingTimeDisplay();
     }
+
 
     function renderNotionFormattedText(raw) {
       if (!raw) return "<p class='text-stone-400 italic text-xs'>내용이 없습니다.</p>";
