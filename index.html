@@ -205,6 +205,7 @@
     .slide-ink-canvas.ink-drawing-active {
       pointer-events: auto;
       cursor: crosshair;
+      touch-action: none;
     }
 
     /* 갤럭시 Z 폴드 5 메인(펼친) 디스플레이 (CSS 폭 약 673~860px) 및 태블릿 최적화 */
@@ -614,7 +615,7 @@
               <h3 id="slideTitle" class="tts-line-block px-1 text-[10px] sm:text-[11px] md:text-[12.4px] font-bold leading-[1.8] line-clamp-2 md:line-clamp-none"></h3>
             </div>
 
-            <div id="slideContent" class="flex-1 overflow-y-auto custom-scrollbar text-[10px] sm:text-[11px] md:text-[12.4px] leading-[1.8] pr-1.5 pb-4 font-normal">
+            <div id="slideContent" class="flex-1 overflow-y-auto custom-scrollbar text-[10px] sm:text-[11px] md:text-[12.4px] leading-[1.8] pr-1.5 pb-14 sm:pb-16 font-normal">
               <div class="h-full flex flex-col items-center justify-center text-stone-400 text-xs sm:text-sm p-8 text-center">
                 <i class="fa-solid fa-book-open text-3xl text-amber-700/40 mb-3"></i>
                 <p class="font-bold text-stone-600 mb-1">도서 분류 체계를 선택해주세요</p>
@@ -3665,7 +3666,7 @@
 
       const contentElem = document.getElementById("slideContent");
       if (contentElem) {
-        contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full">${renderNotionFormattedText(cur.body || "")}${completeButtonHtml}<div class='h-4'></div><canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
+        contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full">${renderNotionFormattedText(cur.body || "")}${completeButtonHtml}<div class='h-14 sm:h-16'></div><canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
         contentElem.scrollTop = 0;
         lastScrolledPrimaryAnchor = null;
         initSlideInkCanvas();
@@ -7589,6 +7590,15 @@
       }
     }
 
+    function isBookCompletedForPlan(genre, title) {
+      if (!genre || !title) return false;
+      const info = getBookStatusInfo(genre, title);
+      if (info && (info.status === "completed" || info.manualCompleted || Number(info.percent) >= 100)) {
+        return true;
+      }
+      return false;
+    }
+
     function getKDCBooksSorted(filterGenres = null) {
       const result = [];
       const targetList = filterGenres || KDC_GENRE_ORDER;
@@ -7599,10 +7609,9 @@
           const titles = JSON.parse(cached);
           if (!Array.isArray(titles)) return;
           titles.forEach(title => {
+            if (isBookCompletedForPlan(g, title)) return;
             const status = CURRENT_USER_ID ? getBookStatusInfo(g, title).status : "unread";
-            if (status !== "completed") {
-              result.push({ genre: g, title, status, kdcIdx: KDC_GENRE_ORDER.indexOf(g) });
-            }
+            result.push({ genre: g, title, status, kdcIdx: KDC_GENRE_ORDER.indexOf(g) });
           });
         } catch (e) {}
       });
@@ -8655,6 +8664,9 @@
       ctx.moveTo(first[0] * width, first[1] * height);
       if (stroke.points.length === 1) {
         ctx.lineTo(first[0] * width + 0.1, first[1] * height + 0.1);
+      } else if (stroke.tool === "highlighter") {
+        const last = stroke.points[stroke.points.length - 1];
+        ctx.lineTo(last[0] * width, first[1] * height);
       } else {
         for (let i = 1; i < stroke.points.length; i++) {
           const pt = stroke.points[i];
@@ -8769,18 +8781,52 @@
         redrawSlideInkCanvas();
       });
 
+      const drawInkSegment = (fromPt, toPt, toolType) => {
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        const dpr = window.devicePixelRatio || 1;
+        const cssW = canvas.width / dpr;
+        const cssH = canvas.height / dpr;
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        applyInkStrokeStyle(ctx, toolType);
+        ctx.beginPath();
+        ctx.moveTo(fromPt[0] * cssW, fromPt[1] * cssH);
+        ctx.lineTo(toPt[0] * cssW, toPt[1] * cssH);
+        ctx.stroke();
+        ctx.restore();
+      };
+
       canvas.addEventListener("pointermove", (e) => {
         if (!isInkDrawingInProgress || e.pointerId !== activeInkPointerId || !currentInkStroke) return;
         e.preventDefault();
-        const pt = getNormalizedPoint(e);
-        const prev = currentInkStroke.points[currentInkStroke.points.length - 1];
-        const rect = canvas.getBoundingClientRect();
-        const dx = (pt[0] - prev[0]) * rect.width;
-        const dy = (pt[1] - prev[1]) * rect.height;
-        if (dx * dx + dy * dy < 2.25) return; // 1.5px 미만 미세 떨림 필터링
 
-        currentInkStroke.points.push(pt);
-        redrawSlideInkCanvas();
+        // 형광펜: 마우스 흔들림 없이 시작 Y 좌표 기준 일직선(수평선)으로 고정
+        if (currentInkStroke.tool === "highlighter") {
+          const pt = getNormalizedPoint(e);
+          const startPt = currentInkStroke.points[0];
+          const straightEnd = [pt[0], startPt[1]];
+          if (currentInkStroke.points.length === 1) {
+            currentInkStroke.points.push(straightEnd);
+          } else {
+            currentInkStroke.points[1] = straightEnd;
+          }
+          redrawSlideInkCanvas();
+          return;
+        }
+
+        // 펜: 안드로이드 S펜 성능 향상을 위해 CoalescedEvents 활용 및 증분(segment) 렌더링
+        const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
+        const rect = canvas.getBoundingClientRect();
+        for (const ev of events) {
+          const pt = getNormalizedPoint(ev);
+          const prev = currentInkStroke.points[currentInkStroke.points.length - 1];
+          const dx = (pt[0] - prev[0]) * rect.width;
+          const dy = (pt[1] - prev[1]) * rect.height;
+          if (dx * dx + dy * dy < 1.5) continue;
+          currentInkStroke.points.push(pt);
+          drawInkSegment(prev, pt, currentInkStroke.tool);
+        }
       });
 
       const finishInkStroke = (e) => {
