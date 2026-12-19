@@ -374,9 +374,6 @@
         <span id="readingProgressDisplay" class="text-emerald-800 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 flex-shrink-0" title="전체 슬라이드 대비 현재 열람 위치">
           <i class="fa-solid fa-book-open mr-0.5 text-emerald-600"></i>0% (0/0)
         </span>
-        <span id="readingTimeDisplay" class="hidden text-blue-800 font-bold bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 truncate flex-shrink-0" title="현재 기능 및 속도 기준 예상 소요 시간">
-          <i class="fa-regular fa-clock mr-0.5 text-blue-600"></i>0분
-        </span>
       </div>
 
       <div class="flex items-center gap-1 flex-shrink-0">
@@ -421,9 +418,6 @@
           <span id="adminToggleText" class="hidden sm:inline">관리자</span>
         </button>
 
-        <button onclick="openApiSettingModal()" class="p-1.5 text-stone-400 hover:text-stone-700 hover:bg-stone-200/60 rounded-lg transition" title="설정">
-          <i class="fa-solid fa-gear text-xs"></i>
-        </button>
       </div>
     </div>
   </header>
@@ -882,59 +876,34 @@
     </div>
   </div>
 
-  <!-- 모달 4: 3시간 병렬 독서 계획 (KDC 순위 반영) -->
+  <!-- 모달 4: 오늘의 독서 (간결 버전) -->
   <div id="readingPlanModal" class="fixed inset-0 bg-stone-900/50 backdrop-blur-xs z-50 flex items-center justify-center hidden p-3">
-    <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-stone-100 flex flex-col max-h-[90vh] overflow-hidden">
+    <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-stone-100 flex flex-col max-h-[85vh] overflow-hidden">
       <!-- 헤더 -->
-      <div class="p-4 border-b border-stone-100 bg-[#faf8f5] flex items-center justify-between flex-shrink-0">
-        <div>
-          <h3 class="text-sm sm:text-base font-bold text-stone-900 flex items-center gap-1.5">
+      <div class="px-4 py-3 border-b border-stone-100 bg-[#faf8f5] flex items-center justify-between flex-shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <h3 class="text-sm font-bold text-stone-900 flex items-center gap-1.5">
             <i class="fa-solid fa-calendar-check text-emerald-600"></i>
-            3시간 병렬 독서 계획 (KDC 순위 기준)
+            오늘의 독서
           </h3>
-          <p id="planTodayMeta" class="text-[11px] text-stone-500 mt-0.5"></p>
+          <span id="planTodayMeta" class="text-[11px] text-stone-500 font-medium truncate"></span>
         </div>
         <button onclick="closeModal('readingPlanModal')" class="text-stone-400 hover:text-stone-600 p-1">
           <i class="fa-solid fa-xmark text-base"></i>
         </button>
       </div>
 
-      <!-- 옵션 바 -->
-      <div class="px-4 py-2.5 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2 text-[11px] flex-shrink-0">
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <select id="planCycleMode" onchange="updatePlanOption('cycleMode', this.value)"
-            class="bg-white border border-stone-300 rounded-lg px-2 py-1 font-bold text-stone-700 focus:outline-none">
-            <option value="ab">A/B조 6권 순환 (일요일 보충)</option>
-            <option value="daily">매일 3권 고정</option>
-          </select>
-          <button type="button" id="btnPlanMinMode" onclick="togglePlanMinMode()"
-            class="px-2.5 py-1 rounded-lg border font-bold transition">
-            기본 (세션 50분 / 총 3시간)
-          </button>
-        </div>
-        <button type="button" onclick="autoAssignPlanByKDC()"
-          class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-bold transition flex items-center gap-1">
-          <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i> KDC 자동 배정
-        </button>
-      </div>
-
-      <!-- 오늘의 세션 목록 + 편집 -->
-      <div id="readingPlanBody" class="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar text-xs"></div>
-
-      <!-- 규칙 안내 -->
-      <div class="px-4 py-2.5 bg-amber-50/70 border-t border-amber-200 text-[11px] text-amber-900 leading-relaxed flex-shrink-0">
-        <strong>운영 규칙:</strong> 미달 분량은 다음 날로 <strong>이월하지 않고</strong>, 내일 책갈피 위치에서 새 50분을 시작합니다.
-        놓친 세션은 <strong>일요일 보충</strong>에서 채우며, 피곤한 날엔 <strong>최소선(세션 10분)</strong>으로 연속 기록만 유지하세요.
-      </div>
+      <!-- 오늘의 독서 본문 -->
+      <div id="readingPlanBody" class="flex-1 overflow-y-auto p-3.5 space-y-2.5 custom-scrollbar text-xs"></div>
 
       <!-- 하단 버튼 -->
-      <div class="p-3 border-t border-stone-100 bg-white flex items-center justify-between flex-shrink-0">
+      <div class="px-3.5 py-2.5 border-t border-stone-100 bg-white flex items-center justify-between flex-shrink-0">
         <button type="button" onclick="togglePlanEditMode()" id="btnPlanEditToggle"
-          class="px-3 py-1.5 text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg font-bold transition">
-          도서 직접 편집
+          class="px-2.5 py-1 text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg font-bold transition">
+          편집
         </button>
         <button type="button" onclick="closeModal('readingPlanModal')"
-          class="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold transition">
+          class="px-3.5 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold transition">
           닫기
         </button>
       </div>
@@ -3644,14 +3613,6 @@
               }</span>
             </button>
             <p class="text-[10px] sm:text-[11px] text-stone-400">마지막 슬라이드입니다. 클릭 시 목차 완독 상태가 시트에 저장됩니다.</p>
-          </div>
-        `;
-      } else {
-        completeButtonHtml = `
-          <div class="mt-8 pt-4 border-t border-[#e5dec9] flex justify-center">
-            <span class="text-[10px] sm:text-[11px] text-stone-500 bg-[#f4efe6] px-3 py-1 rounded-md border border-[#e4dccb]">
-              <i class="fa-solid fa-arrow-right text-emerald-700 mr-1"></i>마지막 슬라이드(${slides.length}P)에서 완독 체크가 가능합니다.
-            </span>
           </div>
         `;
       }
@@ -8147,7 +8108,6 @@
 
     function buildTodayBibleSectionHtml() {
       const state = getBibleTodayState();
-      const doneCount = state.chapters.filter(c => c.done).length;
       const totalCount = state.chapters.length;
       const books = Array.isArray(state.availableBooks) ? state.availableBooks : [];
       const distinctBooks = new Set(state.chapters.map(ch => ch.bookKey || ch.bookLabel || ch.chapter || ch.part));
@@ -8157,56 +8117,48 @@
       if (books.length > 0) {
         bookSelectHtml = `
           <select onchange="onBibleBookChange(this.value)" ${isBibleLoading ? "disabled" : ""}
-            class="bg-white border border-amber-300 text-amber-950 rounded-lg px-2 py-0.5 text-[10px] font-bold focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[155px] truncate cursor-pointer"
-            title="미완독 순차 4개 장을 뽑을 성경 책 선택">
+            class="bg-white border border-amber-300 text-amber-950 rounded-md px-1.5 py-0.5 text-[11px] font-bold focus:outline-none max-w-[140px] truncate cursor-pointer">
             ${books.map(b => {
               const isDoneBook = typeof b.unreadCount === "number" && b.unreadCount === 0;
-              const suffix = isDoneBook ? " (완독)" : "";
-              return `<option value="${escapeHtml(b.key)}" ${b.key === state.selectedBookKey ? "selected" : ""} ${isDoneBook ? "disabled" : ""}>${escapeHtml(b.label)}${suffix}</option>`;
+              return `<option value="${escapeHtml(b.key)}" ${b.key === state.selectedBookKey ? "selected" : ""} ${isDoneBook ? "disabled" : ""}>${escapeHtml(b.label)}${isDoneBook ? " (완독)" : ""}</option>`;
             }).join("")}
           </select>
         `;
       } else if (state.selectedBookLabel) {
-        bookSelectHtml = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/80 text-amber-900 border border-amber-200 font-bold flex-shrink-0">${escapeHtml(state.selectedBookLabel)}</span>`;
+        bookSelectHtml = `<span class="text-[11px] font-bold text-amber-900">${escapeHtml(state.selectedBookLabel)}</span>`;
       }
 
       let innerHtml = "";
       if (isBibleLoading) {
-        innerHtml = `<div class="py-3 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>본문 뷰어 완독 장을 제외하고 순차 4개 장을 뽑는 중입니다...</div>`;
+        innerHtml = `<div class="py-2 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1"></i>불러오는 중...</div>`;
       } else if (bibleLoadError) {
-        innerHtml = `<div class="py-2 text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 flex items-center justify-between gap-2">
-          <span><i class="fa-solid fa-triangle-exclamation mr-1"></i>${escapeHtml(bibleLoadError)}</span>
-          <button type="button" onclick="repickTodayBibleChapters()" class="px-2 py-0.5 bg-white border border-rose-300 rounded text-[10px] font-bold hover:bg-rose-100 flex-shrink-0">재시도</button>
+        innerHtml = `<div class="py-1.5 text-[11px] text-rose-700 flex items-center justify-between gap-2">
+          <span class="truncate">${escapeHtml(bibleLoadError)}</span>
+          <button type="button" onclick="repickTodayBibleChapters()" class="px-2 py-0.5 bg-white border border-rose-300 rounded text-[10px] font-bold flex-shrink-0">재시도</button>
         </div>`;
       } else if (state.allCompleted) {
-        innerHtml = `<div class="py-2.5 px-3 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg font-bold flex items-center gap-2">
-          <i class="fa-solid fa-trophy text-amber-500"></i>
-          <span>성경의 모든 장을 본문 뷰어에서 완독하셨습니다!</span>
-        </div>`;
+        innerHtml = `<div class="py-1.5 text-[11px] text-emerald-800 font-bold">성경 전체 완독 완료</div>`;
       } else if (totalCount === 0) {
-        innerHtml = `<div class="py-2 text-[11px] text-amber-800 flex items-center justify-between gap-2">
-          <span>아직 뽑은 성경 장이 없습니다.</span>
-          <button type="button" onclick="repickTodayBibleChapters()" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-bold">4개 장 뽑기</button>
-        </div>`;
+        innerHtml = `<button type="button" onclick="repickTodayBibleChapters()" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold">4장 뽑기</button>`;
       } else {
-        innerHtml = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        innerHtml = `<div class="grid grid-cols-2 gap-1.5">
           ${state.chapters.map((ch, idx) => {
             const chapterDisplay = hasAddedOtherBook
               ? (ch.label || ch.displayTitle || ch.section || ch.chapter)
               : (ch.displayTitle || ch.section || ch.chapter || ch.label);
             return `
-            <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border transition ${
+            <div class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border transition ${
               ch.done ? "bg-emerald-50 border-emerald-200" : "bg-white border-amber-200/80"
             }">
-              <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+              <label class="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
                 <input type="checkbox" ${ch.done ? "checked" : ""} onchange="toggleBibleChapterDone(${idx})"
                   class="w-3.5 h-3.5 accent-emerald-600 flex-shrink-0 cursor-pointer">
                 <span class="text-[11px] font-bold truncate ${ch.done ? "line-through text-stone-400" : "text-stone-800"}" title="${escapeHtml(ch.label)}">
-                  ${idx + 1}. ${escapeHtml(chapterDisplay)}
+                  ${escapeHtml(chapterDisplay)}
                 </span>
               </label>
               <button type="button" onclick="openBibleChapterFromPlan(${idx})"
-                class="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold flex-shrink-0 transition cursor-pointer">
+                class="px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold flex-shrink-0 transition cursor-pointer">
                 읽기
               </button>
             </div>
@@ -8216,19 +8168,17 @@
       }
 
       return `
-        <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
-              <i class="fa-solid fa-book-bible text-amber-700"></i>
-              <span class="font-bold text-amber-950 text-xs truncate">오늘의 성경 ${totalCount > 0 ? totalCount : 4}장</span>
+        <div class="p-2.5 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i class="fa-solid fa-book-bible text-amber-700 text-xs"></i>
+              <span class="font-bold text-amber-950 text-xs">성경</span>
               ${bookSelectHtml}
-              ${hasAddedOtherBook ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-bold flex-shrink-0">+다음 책 추가</span>` : ""}
-              ${totalCount > 0 ? `<span class="text-[10px] font-bold text-emerald-700 flex-shrink-0">${doneCount}/${totalCount}</span>` : ""}
             </div>
             <button type="button" onclick="repickTodayBibleChapters()" ${isBibleLoading ? "disabled" : ""}
-              class="px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer"
-              title="본문 뷰어 완독 장을 제외하고 순차 4개 장을 다시 뽑습니다">
-              <i class="fa-solid fa-shuffle text-[9px]"></i> 다시 뽑기
+              class="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer"
+              title="다시 뽑기">
+              <i class="fa-solid fa-shuffle text-[9px]"></i>
             </button>
           </div>
           ${innerHtml}
@@ -8327,36 +8277,19 @@
       const todayKey = getTodayDateKey();
       const groupKey = getTodayGroupKey(state);
       const doneArr = state.dailyLog[todayKey] || [false, false, false];
-      const todayTargets = state.dailyTargets[todayKey] || {};
-      const sessionMin = state.minMode ? 10 : 50;
-      const restNote = state.minMode ? "최소선" : "+ 10분 휴식";
+      const doneCount = doneArr.filter(Boolean).length;
 
       const metaEl = document.getElementById("planTodayMeta");
-      const cycleSel = document.getElementById("planCycleMode");
-      const minBtn = document.getElementById("btnPlanMinMode");
       const editBtn = document.getElementById("btnPlanEditToggle");
       const bodyEl = document.getElementById("readingPlanBody");
 
-      if (cycleSel) cycleSel.value = state.cycleMode;
-      if (minBtn) {
-        minBtn.textContent = state.minMode
-          ? "최소선 ON (세션 10분 / 총 30분)"
-          : "기본 (세션 50분 / 총 3시간)";
-        minBtn.className = state.minMode
-          ? "px-2.5 py-1 rounded-lg border font-bold transition bg-amber-500 text-white border-amber-600"
-          : "px-2.5 py-1 rounded-lg border font-bold transition bg-white text-stone-700 border-stone-300 hover:bg-stone-100";
-      }
       if (editBtn) {
-        editBtn.textContent = isPlanEditMode ? "오늘의 계획 보기" : "도서 직접 편집";
+        editBtn.textContent = isPlanEditMode ? "목록 보기" : "편집";
       }
-
-      const groupLabel = groupKey === "SUN"
-        ? "일요일 보충·정비"
-        : (state.cycleMode === "daily" ? "매일 고정 3권" : `${groupKey}조 차례`);
 
       if (metaEl) {
-        const doneCount = doneArr.filter(Boolean).length;
-        metaEl.textContent = `${todayKey} (${getDayNameKo()}) · ${groupLabel} · 오늘 완료 ${doneCount}/3`;
+        const groupText = groupKey === "SUN" ? "보충" : (state.cycleMode === "daily" ? "고정" : `${groupKey}조`);
+        metaEl.textContent = `${todayKey.slice(5)} (${getDayNameKo()}) · ${groupText} · ${doneCount}/3`;
       }
       if (!bodyEl) return;
 
@@ -8372,17 +8305,31 @@
           return html;
         };
 
-        bodyEl.innerHTML = ["A", "B"].map(gKey => {
+        const controlsHtml = `
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-stone-200">
+            <select onchange="updatePlanOption('cycleMode', this.value)"
+              class="bg-white border border-stone-300 rounded-lg px-2 py-1 text-[11px] font-bold text-stone-700 focus:outline-none">
+              <option value="ab" ${state.cycleMode === "ab" ? "selected" : ""}>A/B조 순환</option>
+              <option value="daily" ${state.cycleMode === "daily" ? "selected" : ""}>매일 3권 고정</option>
+            </select>
+            <button type="button" onclick="autoAssignPlanByKDC()"
+              class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1">
+              <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i> 자동 배정
+            </button>
+          </div>
+        `;
+
+        bodyEl.innerHTML = controlsHtml + ["A", "B"].map(gKey => {
           if (state.cycleMode === "daily" && gKey === "B") return "";
           const title = state.cycleMode === "daily" ? "매일 고정 3권" : (gKey === "A" ? "A조 (월·수·금)" : "B조 (화·목·토)");
           return `
-            <div class="p-3 rounded-xl border border-stone-200 bg-stone-50/70 space-y-2">
-              <div class="font-bold text-stone-800">${title}</div>
+            <div class="p-2.5 rounded-xl border border-stone-200 bg-stone-50/70 space-y-1.5">
+              <div class="font-bold text-stone-800 text-[11px]">${title}</div>
               ${state.groups[gKey].map((slot, idx) => `
                 <div class="flex items-center gap-2">
-                  <span class="w-28 text-[11px] font-bold text-stone-600 flex-shrink-0">${slot.label}</span>
+                  <span class="w-6 text-[11px] font-bold text-stone-500 flex-shrink-0">${idx + 1}.</span>
                   <select onchange="updatePlanSlotBook('${gKey}', ${idx}, this.value)"
-                    class="flex-1 min-w-0 bg-white border border-stone-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none">
+                    class="flex-1 min-w-0 bg-white border border-stone-300 rounded-lg px-2 py-1 text-xs focus:outline-none">
                     ${buildOptions(slot.genre, slot.title)}
                   </select>
                 </div>
@@ -8394,100 +8341,43 @@
       }
 
       const activeSlots = groupKey === "SUN" ? [...state.groups.A] : state.groups[groupKey];
-      const sunBanner = groupKey === "SUN"
-        ? `<div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px]">
-             오늘은 <strong>일요일 보충·정비일</strong>입니다. 평일에 놓친 세션을 이어 읽거나 완독한 목차를 가볍게 복습하세요.
-           </div>`
-        : "";
 
-      bodyEl.innerHTML = buildTodayBibleSectionHtml() + sunBanner + activeSlots.map((slot, idx) => {
-        const isDone = Boolean(doneArr[idx]);
-        const hasBook = Boolean(slot.genre && slot.title);
-        const target = todayTargets[idx];
-        const kdcTag = hasBook
-          ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">${escapeHtml(slot.genre)}</span>`
-          : "";
-        const safeGenre = escapeHtml(slot.genre).replace(/'/g, "\\'");
-        const safeTitle = escapeHtml(slot.title).replace(/'/g, "\\'");
-        const badgeHtml = (hasBook && CURRENT_USER_ID)
-          ? getBookStatusBadgeHtml(getBookStatusInfo(slot.genre, slot.title), true)
-          : "";
+      const booksHtml = `
+        <div class="space-y-1.5">
+          ${activeSlots.map((slot, idx) => {
+            const isDone = Boolean(doneArr[idx]);
+            const hasBook = Boolean(slot.genre && slot.title);
+            const safeGenre = escapeHtml(slot.genre).replace(/'/g, "\'");
+            const safeTitle = escapeHtml(slot.title).replace(/'/g, "\'");
 
-        let targetHtml = "";
-        if (hasBook && target && target.genre === slot.genre && target.title === slot.title) {
-          const totalEstMs = target.targetDurationMs || (sessionMin * 60 * 1000);
-          const estStr = formatDurationKorean(totalEstMs);
-          const slidePosText = `${target.targetSlideIdx + 1}/${target.targetTotalSlidesInNode || 1}P`;
-          const endNote = target.completedAll ? " (도서 끝까지)" : "";
-          const liveRemMs = getRemainingMsToTarget(target);
-          const remMs = isDone
-            ? 0
-            : (liveRemMs !== null ? liveRemMs : (typeof target.lastRemainingMs === "number" ? target.lastRemainingMs : totalEstMs));
-          const remStr = formatDurationKorean(remMs);
-          const progressPct = isDone
-            ? 100
-            : Math.max(0, Math.min(99, Math.round((1 - remMs / Math.max(1, totalEstMs)) * 100)));
-          const statusNote = isDone
-            ? `<span class="ml-1 text-[10px] font-bold text-emerald-700">✓ 목표 도달</span>`
-            : `<span class="ml-1 text-[10px] font-bold text-amber-700">· 남은 약 ${remStr}</span>`;
-          targetHtml = `
-            <div class="mt-1.5 text-[11px] bg-stone-50 border border-stone-200 rounded-lg px-2 py-1.5 text-stone-700 space-y-1">
-              <div class="flex items-center justify-between gap-2">
-                <div class="truncate">
-                  <i class="fa-solid fa-flag-checkered text-emerald-600 mr-1"></i>
-                  <strong>목표:</strong> ${escapeHtml(target.targetNodeTitle)} (${slidePosText}${endNote}) · 총 약 ${estStr}${statusNote}
-                </div>
-                <button type="button" onclick="recalculateCurrentSlotTarget(${idx})" class="text-[10px] text-indigo-600 hover:underline flex-shrink-0 font-bold" title="현재 읽고 있는 위치부터 목표를 다시 계산합니다">
-                  재계산
+            return `
+              <div class="px-2.5 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${
+                isDone ? "bg-emerald-50/70 border-emerald-200" : "bg-white border-stone-200"
+              }">
+                <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                  <input type="checkbox" ${isDone ? "checked" : ""} onchange="togglePlanSessionDone(${idx})"
+                    class="w-4 h-4 accent-emerald-600 cursor-pointer flex-shrink-0">
+                  ${hasBook ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 flex-shrink-0">${escapeHtml(slot.genre)}</span>` : ""}
+                  <span class="text-xs font-bold truncate ${isDone ? "line-through text-stone-400" : "text-stone-900"}" title="${escapeHtml(slot.title)}">
+                    ${hasBook ? escapeHtml(slot.title) : "도서 미지정"}
+                  </span>
+                </label>
+                <button type="button" ${hasBook ? "" : "disabled"}
+                  onclick="openBookFromPlan('${safeGenre}', '${safeTitle}')"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold flex-shrink-0 transition ${
+                    hasBook
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                      : "bg-stone-100 text-stone-400 cursor-not-allowed"
+                  }">
+                  읽기
                 </button>
               </div>
-              <div class="w-full h-1 bg-stone-200 rounded-full overflow-hidden">
-                <div class="h-full ${isDone ? "bg-emerald-600" : "bg-amber-500"} transition-all duration-300" style="width: ${progressPct}%"></div>
-              </div>
-            </div>
-          `;
-        } else if (hasBook) {
-          targetHtml = `
-            <div class="mt-1.5 text-[11px] bg-amber-50/70 border border-amber-200 rounded-lg px-2 py-1 text-amber-800">
-              <i class="fa-regular fa-compass mr-1"></i>[이어 읽기]를 누르면 책갈피 기준 <strong>약 ${sessionMin}분 목표 위치</strong>가 자동 지정됩니다.
-            </div>
-          `;
-        }
+            `;
+          }).join("")}
+        </div>
+      `;
 
-        return `
-          <div class="p-3 rounded-xl border transition space-y-1 ${
-            isDone ? "bg-emerald-50/70 border-emerald-200" : "bg-white border-stone-200"
-          }">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-start gap-2.5 min-w-0 flex-1">
-                <input type="checkbox" ${isDone ? "checked" : ""} onchange="togglePlanSessionDone(${idx})"
-                  class="mt-1 w-4 h-4 accent-emerald-600 cursor-pointer flex-shrink-0">
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="font-bold text-stone-800">${slot.label}</span>
-                    <span class="text-[10px] text-stone-500">(${sessionMin}분 ${restNote})</span>
-                    ${kdcTag}
-                    ${badgeHtml}
-                  </div>
-                  <div class="text-xs sm:text-sm font-bold truncate mt-0.5 ${isDone ? "line-through text-stone-400" : "text-stone-900"}">
-                    ${hasBook ? escapeHtml(slot.title) : "도서를 배정해주세요"}
-                  </div>
-                </div>
-              </div>
-              <button type="button" ${hasBook ? "" : "disabled"}
-                onclick="openBookFromPlan('${safeGenre}', '${safeTitle}')"
-                class="px-3 py-1.5 rounded-lg text-[11px] font-bold flex-shrink-0 transition ${
-                  hasBook
-                    ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                    : "bg-stone-100 text-stone-400 cursor-not-allowed"
-                }">
-                이어 읽기
-              </button>
-            </div>
-            ${targetHtml}
-          </div>
-        `;
-      }).join("");
+      bodyEl.innerHTML = buildTodayBibleSectionHtml() + booksHtml;
     }
 
     window.addEventListener("DOMContentLoaded", () => {
