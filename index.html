@@ -4124,12 +4124,17 @@
             captureCurrentSegmentProgress();
           }
           clearTTSPrompterTimer();
-          ttsSpeakGeneration++;
+          const restartGen = ++ttsSpeakGeneration;
           ttsLineStartTime = 0;
           ttsLinePausedAccumMs = 0;
           ttsBoundaryTargetIdx = -1;
           window.speechSynthesis.cancel();
-          speakNextSegment(true);
+          lastTTSCancelTime = performance.now();
+          setTimeout(() => {
+            if (restartGen === ttsSpeakGeneration && isTTSPrompterActive && !isTTSPrompterPaused) {
+              speakNextSegment(true);
+            }
+          }, 120);
         } else {
           startTTSPrompterCharTimer();
         }
@@ -6287,6 +6292,7 @@
     let pendingNextSlideIncludeTitle = false;
     let slideAdvanceTimer = null;
     let ttsOnStartFallbackTimer = null;
+    let lastTTSCancelTime = 0;
 
     function clearTTSAuxiliaryTimers() {
       if (slideAdvanceTimer) {
@@ -6391,7 +6397,10 @@
       updateReadingTimeDisplay();
 
       try {
-        synth.cancel();
+        if (synth.speaking || synth.pending || synth.paused) {
+          synth.cancel();
+          lastTTSCancelTime = performance.now();
+        }
       } catch (e) {}
     }
 
@@ -6426,7 +6435,19 @@
         return;
       }
 
-      speakNextSegment(true);
+      const elapsedSinceCancel = performance.now() - lastTTSCancelTime;
+      if (elapsedSinceCancel < 120) {
+        const resumeGen = ++ttsSpeakGeneration;
+        const waitMs = Math.max(20, Math.ceil(120 - elapsedSinceCancel));
+        ttsOnStartFallbackTimer = setTimeout(() => {
+          ttsOnStartFallbackTimer = null;
+          if (resumeGen === ttsSpeakGeneration && isTTSPlaying && !isTTSPaused) {
+            speakNextSegment(true);
+          }
+        }, waitMs);
+      } else {
+        speakNextSegment(true);
+      }
     }
 
     function startReadingCurrentSlide(includeNodeTitle = true) {
@@ -6514,11 +6535,15 @@
         return;
       }
 
-      ttsSpeakGeneration++;
+      const startGen = ++ttsSpeakGeneration;
       clearTTSAuxiliaryTimers();
+      const wasSpeakingOrPending = synth.speaking || synth.pending || synth.paused;
       try {
         if (synth.paused) synth.resume();
-        synth.cancel();
+        if (wasSpeakingOrPending) {
+          synth.cancel();
+          lastTTSCancelTime = performance.now();
+        }
       } catch (e) {}
 
       ttsSegments = segments;
@@ -6529,7 +6554,21 @@
       isTTSPaused = false;
       updateReadingTimeDisplay();
 
-      speakNextSegment(false);
+      const elapsedSinceCancel = performance.now() - lastTTSCancelTime;
+      const delayMs = wasSpeakingOrPending
+        ? 120
+        : (elapsedSinceCancel < 120 ? Math.ceil(120 - elapsedSinceCancel) : 0);
+
+      if (delayMs > 0) {
+        ttsOnStartFallbackTimer = setTimeout(() => {
+          ttsOnStartFallbackTimer = null;
+          if (startGen === ttsSpeakGeneration && isTTSPlaying && !isTTSPaused) {
+            speakNextSegment(false);
+          }
+        }, delayMs);
+      } else {
+        speakNextSegment(false);
+      }
     }
 
     function speakNextSegment(isResume = false) {
@@ -6732,7 +6771,6 @@
       try {
         if (synth.paused) {
           synth.resume();
-          synth.cancel();
         }
         synth.speak(ttsUtterance);
       } catch (err) {
@@ -6764,7 +6802,11 @@
       }
       if ('speechSynthesis' in window) {
         try {
-          window.speechSynthesis.cancel();
+          const s = window.speechSynthesis;
+          if (s.speaking || s.pending || s.paused) {
+            s.cancel();
+            lastTTSCancelTime = performance.now();
+          }
         } catch (e) {}
       }
       updateReadingTimeDisplay();
@@ -7182,9 +7224,14 @@
           ttsLinePausedAccumMs = 0;
           ttsBoundaryTargetIdx = -1;
         }
-        ttsSpeakGeneration++;
+        const settingGen = ++ttsSpeakGeneration;
         window.speechSynthesis.cancel();
-        speakNextSegment(true);
+        lastTTSCancelTime = performance.now();
+        setTimeout(() => {
+          if (settingGen === ttsSpeakGeneration && isTTSPlaying && !isTTSPaused) {
+            speakNextSegment(true);
+          }
+        }, 120);
       }
 
       closeModal("apiSettingModal");
