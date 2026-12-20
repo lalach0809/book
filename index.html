@@ -6102,7 +6102,13 @@
         const found = voices.find(v => v.voiceURI === selectedKoVoiceURI || v.name === selectedKoVoiceURI);
         if (found) return found;
       }
-      return null;
+      const isKo = (v) => v && v.lang && v.lang.toLowerCase().replace("_", "-").startsWith("ko");
+      return (
+        voices.find(v => isKo(v) && v.name && v.name.includes("Google")) ||
+        voices.find(v => isKo(v) && v.localService) ||
+        voices.find(v => isKo(v)) ||
+        null
+      );
     }
 
     function getUsEnglishVoice(synth) {
@@ -6571,7 +6577,7 @@
       }
     }
 
-    function speakNextSegment(isResume = false) {
+    function speakNextSegment(isResume = false, forceDefaultVoice = false) {
       const synth = window.speechSynthesis;
       clearTTSAuxiliaryTimers();
 
@@ -6679,12 +6685,14 @@
       ttsUtterance.rate = rateToUse;
       ttsUtterance.pitch = ttsVoicePitch || 1.0;
 
-      if (seg.lang === "en-US") {
-        const usVoice = getUsEnglishVoice(synth);
-        if (usVoice) ttsUtterance.voice = usVoice;
-      } else {
-        const koVoice = getSelectedKoreanVoice(synth);
-        if (koVoice) ttsUtterance.voice = koVoice;
+      if (!forceDefaultVoice) {
+        if (seg.lang === "en-US") {
+          const usVoice = getUsEnglishVoice(synth);
+          if (usVoice) ttsUtterance.voice = usVoice;
+        } else {
+          const koVoice = getSelectedKoreanVoice(synth);
+          if (koVoice) ttsUtterance.voice = koVoice;
+        }
       }
 
       let didStart = false;
@@ -6754,6 +6762,22 @@
           return;
         }
         console.error("TTS 에러:", e);
+
+        // 특정 성우 지정으로 안드로이드 TTS 엔진이 실패한 경우, 기기 기본 성우로 1회 자동 재시도
+        if (!forceDefaultVoice && ttsUtterance && ttsUtterance.voice) {
+          const retryGen = ++ttsSpeakGeneration;
+          setTimeout(() => {
+            if (retryGen === ttsSpeakGeneration && isTTSPlaying && !isTTSPaused) {
+              speakNextSegment(isResume, true);
+            }
+          }, 120);
+          return;
+        }
+
+        const errCode = (e && e.error) ? e.error : "unknown";
+        const voices = getAvailableTTSVoices(synth);
+        const koCount = voices.filter(v => v && v.lang && v.lang.toLowerCase().replace("_", "-").startsWith("ko")).length;
+
         isTTSPlaying = false;
         isTTSPaused = false;
         currentSegCharOffset = 0;
@@ -6766,6 +6790,12 @@
           clearPrompterHighlight();
           updateTTSPrompterUI();
         }
+
+        alert(
+          `안드로이드 TTS 재생 오류 (${errCode})\n` +
+          `감지된 성우: 전체 ${voices.length}개 / 한국어 ${koCount}개\n\n` +
+          `해결 방법: 안드로이드 [설정 > 일반 > 글자 읽어주기(TTS) > 기본 엔진]을 'Google 음성 인식 및 합성'으로 변경하고 한국어 음성 데이터를 확인한 뒤 Chrome을 재시작해 주세요.`
+        );
       };
 
       try {
