@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v11)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v12)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -432,7 +432,7 @@
 
       <!-- 현재 수정 버전 배지 -->
       <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전">
-        v11
+        v12
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -6910,13 +6910,11 @@
 
 
     // =========================================================================
-    // 슬라이드 내 [이미지: 키워드] 자동 검색 및 표시 (디폴트 OFF, 현재 슬라이드 전용)
+    // 슬라이드 내 [이미지: 키워드] 구글·네이버 이미지 검색 및 표시 (디폴트 OFF, 현재 슬라이드 전용)
     // =========================================================================
     const SLIDE_IMAGE_TAG_REGEX = /\[이미지\s*[:：]\s*([^\]]+?)\]/g;
     let isSlideImageEnabled = false;
     let slideImageLoadGeneration = 0;
-    const slideImageSearchCache = new Map();
-    const slideImageSlotState = new Map();
 
     function extractImageQueriesFromLine(lineText) {
       const queries = [];
@@ -6942,7 +6940,6 @@
     function resetSlideImageStateForCurrentSlide() {
       isSlideImageEnabled = false;
       slideImageLoadGeneration++;
-      slideImageSlotState.clear();
       updateSlideImageButtonUI();
     }
 
@@ -6960,7 +6957,7 @@
         const icon = btn.querySelector("i");
         if (icon) icon.className = "fa-solid fa-image text-white text-xs";
         textEl.textContent = `이미지 ON${countSuffix}`;
-        btn.title = "현재 슬라이드 이미지 표시 켜짐 (클릭 시 OFF)";
+        btn.title = "현재 슬라이드 이미지 검색 카드 켜짐 (클릭 시 OFF)";
       } else {
         btn.className = count > 0
           ? "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-violet-50 text-violet-800 border-violet-300 hover:bg-violet-100 shadow-2xs"
@@ -6969,12 +6966,12 @@
         if (icon) icon.className = "fa-regular fa-image text-violet-600 text-xs";
         textEl.textContent = `이미지 OFF${countSuffix}`;
         btn.title = count > 0
-          ? `이 슬라이드에 [이미지: ...] 항목 ${count}개 있음 · 클릭하여 현재 슬라이드만 이미지 불러오기`
-          : "현재 슬라이드의 [이미지: 키워드] 자동 검색 표시 (기본 OFF)";
+          ? `이 슬라이드에 [이미지: ...] 항목 ${count}개 있음 · 클릭하여 구글·네이버 이미지 검색 열기`
+          : "현재 슬라이드의 [이미지: 키워드] 구글·네이버 이미지 검색 (기본 OFF)";
       }
     }
 
-    async function toggleSlideImages() {
+    function toggleSlideImages() {
       if (isInlineEditing) {
         alert("수정 모드에서는 이미지 표시를 전환할 수 없습니다.");
         return;
@@ -6987,7 +6984,7 @@
         }
         isSlideImageEnabled = true;
         updateSlideImageButtonUI();
-        await loadImagesForCurrentSlide();
+        loadImagesForCurrentSlide();
       } else {
         isSlideImageEnabled = false;
         slideImageLoadGeneration++;
@@ -6997,343 +6994,67 @@
       }
     }
 
-    const SLIDE_IMAGE_SEARCH_CATEGORIES = {
-      art: {
-        id: "art",
-        label: "미술 작품·화가",
-        shortLabel: "미술·화가",
-        icon: "fa-palette",
-        sites: [
-          { label: "구글 아트 앤 컬처", domain: "artsandculture.google.com" },
-          { label: "WikiArt", domain: "wikiart.org" },
-          { label: "Met Museum", domain: "metmuseum.org" }
-        ]
-      },
-      movie: {
-        id: "movie",
-        label: "영화 포스터",
-        shortLabel: "영화 포스터",
-        icon: "fa-film",
-        sites: [
-          { label: "IMP Awards", domain: "impawards.com", appendPoster: true },
-          { label: "TMDB", domain: "themoviedb.org" }
-        ]
-      },
-      history: {
-        id: "history",
-        label: "역사·인물·장소",
-        shortLabel: "역사·인물·장소",
-        icon: "fa-landmark",
-        sites: [
-          { label: "브리태니커", domain: "britannica.com" },
-          { label: "Getty Images", domain: "gettyimages.com" }
-        ]
-      }
-    };
-
-    function parseImageQueryMeta(rawQuery) {
+    function parseImageQueryClean(rawQuery) {
       let text = String(rawQuery || "").trim();
-      let explicitCategory = null;
-      let explicitSite = null;
-
-      // 사용자가 [이미지: 키워드 site:...] 형태로 직접 지정한 경우 감지
-      const siteMatch = text.match(/\bsite:([a-z0-9.-]+)/i);
-      if (siteMatch) {
-        explicitSite = siteMatch[1].toLowerCase();
-        text = text.replace(/\bsite:[a-z0-9.-]+/gi, "").replace(/\s+/g, " ").trim();
-        if (explicitSite.includes("wikiart.org") || explicitSite.includes("artsandculture.google.com") || explicitSite.includes("metmuseum.org")) {
-          explicitCategory = "art";
-        } else if (explicitSite.includes("impawards.com") || explicitSite.includes("themoviedb.org")) {
-          explicitCategory = "movie";
-        } else if (explicitSite.includes("britannica.com") || explicitSite.includes("gettyimages.com")) {
-          explicitCategory = "history";
-        }
-      }
-
-      // 카테고리 접두어(미술:, 영화:, 역사:) 지원
+      // 기존 노트에 남아 있을 수 있는 site:... 구문이나 카테고리 접두어(미술:, 영화:, 역사: 등) 정리
+      text = text.replace(/\bsite:[a-z0-9.-]+/gi, "").replace(/\s+/g, " ").trim();
       const prefixMatch = text.match(/^(미술|작품|화가|영화|포스터|역사|인물|장소)\s*[:：]\s*(.+)$/);
       if (prefixMatch) {
-        const tag = prefixMatch[1];
         text = prefixMatch[2].trim();
-        if (!explicitCategory) {
-          if (["미술", "작품", "화가"].includes(tag)) explicitCategory = "art";
-          else if (["영화", "포스터"].includes(tag)) explicitCategory = "movie";
-          else explicitCategory = "history";
-        }
       }
-
-      const category = explicitCategory || detectImageSearchCategory(text);
-      return { cleanQuery: text || String(rawQuery || "").trim(), category, explicitSite };
+      return text || String(rawQuery || "").trim();
     }
 
-    function detectImageSearchCategory(query) {
-      const q = String(query || "").toLowerCase();
-
-      const moviePattern = /(포스터|poster|영화|movie|film|시네마|cinema|감독|개봉작|impawards|themoviedb|tmdb)/i;
-      if (moviePattern.test(q)) {
-        return "movie";
-      }
-
-      const artPattern = /(화가|회화|명화|미술|그림|유화|수채화|판화|조각|정물화|초상화|풍경화|벽화|프레스코|미술관|작품|painting|artwork|sculpture|painter|artist|fresco|portrait|still life|museum|gallery|cezanne|세잔|고흐|van gogh|모네|monet|마네|manet|피카소|picasso|다빈치|da vinci|미켈란젤로|michelangelo|렘브란트|rembrandt|베르메르|vermeer|클림트|klimt|고야|goya|루벤스|rubens|라파엘로|raphael|보티첼리|botticelli|카라바조|caravaggio|드가|degas|르누아르|renoir|고갱|gauguin|마티스|matisse|칸딘스키|kandinsky|달리|dali|뭉크|munch|호퍼|hopper|터너|turner|들라크루아|delacroix|쿠르베|courbet|밀레|millet|프리다|kahlo|워홀|warhol|바스키아|basquiat|신윤복|김홍도|이중섭|박수근|김환기)/i;
-      if (artPattern.test(q) || selectedGenre === "예술") {
-        return "art";
-      }
-
-      return "history";
+    function buildGoogleImageSearchUrl(query) {
+      return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`;
     }
 
-    function buildSiteGoogleImageUrl(cleanQuery, domain, options = {}) {
-      let q = String(cleanQuery || "").trim();
-      if (options.appendPoster && !/(poster|포스터)/i.test(q)) {
-        q = `${q} poster`;
-      }
-      const fullQuery = `${q} site:${domain}`;
-      return {
-        queryText: fullQuery,
-        url: `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(fullQuery)}`
-      };
+    function buildNaverImageSearchUrl(query) {
+      return `https://search.naver.com/search.naver?where=image&query=${encodeURIComponent(query)}`;
     }
 
-    function buildCombinedCategoryGoogleImageUrl(cleanQuery, categoryId) {
-      const cat = SLIDE_IMAGE_SEARCH_CATEGORIES[categoryId] || SLIDE_IMAGE_SEARCH_CATEGORIES.history;
-      let q = String(cleanQuery || "").trim();
-      if (categoryId === "movie" && !/(poster|포스터)/i.test(q)) {
-        q = `${q} poster`;
-      }
-      const siteClause = cat.sites.map(s => `site:${s.domain}`).join(" OR ");
-      const fullQuery = `${q} (${siteClause})`;
-      return {
-        queryText: fullQuery,
-        url: `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(fullQuery)}`
-      };
-    }
-
-    async function searchMetMuseumArtwork(query) {
-      try {
-        const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=${encodeURIComponent(query)}`;
-        const searchRes = await fetch(searchUrl);
-        if (!searchRes.ok) return null;
-        const searchData = await searchRes.json();
-        const ids = Array.isArray(searchData && searchData.objectIDs) ? searchData.objectIDs.slice(0, 5) : [];
-        if (ids.length === 0) return null;
-
-        for (const objId of ids) {
-          try {
-            const objRes = await fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${objId}`);
-            if (!objRes.ok) continue;
-            const obj = await objRes.json();
-            const imgUrl = obj.primaryImageSmall || obj.primaryImage;
-            if (imgUrl) {
-              const artist = obj.artistDisplayName ? ` (${obj.artistDisplayName})` : "";
-              return {
-                url: imgUrl,
-                title: `${obj.title || query}${artist}`,
-                source: "Met Museum",
-                pageUrl: obj.objectURL || `https://www.metmuseum.org/art/collection/search/${objId}`
-              };
-            }
-          } catch (e) {}
-        }
-      } catch (e) {
-        console.warn("메트로폴리탄 미술관 API 검색 실패:", e);
-      }
-      return null;
-    }
-
-    async function searchImagesByKeyword(query, categoryOverride = null) {
-      const meta = parseImageQueryMeta(query);
-      const category = categoryOverride || meta.category;
-      const cleanQuery = meta.cleanQuery;
-      const cacheKey = `${category}::${cleanQuery.toLowerCase()}`;
-      if (!cleanQuery) return { item: null, category, cleanQuery, explicitSite: meta.explicitSite };
-      if (slideImageSearchCache.has(cacheKey)) {
-        return slideImageSearchCache.get(cacheKey);
-      }
-
-      let bestImage = null;
-
-      // 위키피디아·나무위키 제외: 미술 작품·화가 카테고리는 공개 CORS API를 지원하는 메트로폴리탄 미술관(metmuseum.org)에서 자동 미리보기 조회
-      if (category === "art") {
-        bestImage = await searchMetMuseumArtwork(cleanQuery);
-      }
-
-      const result = {
-        item: bestImage,
-        category,
-        cleanQuery,
-        explicitSite: meta.explicitSite
-      };
-      slideImageSearchCache.set(cacheKey, result);
-      return result;
-    }
-
-    function buildSlideImageSearchLinksHtml(slotId, cleanQuery, categoryId, explicitSite = null) {
-      const cat = SLIDE_IMAGE_SEARCH_CATEGORIES[categoryId] || SLIDE_IMAGE_SEARCH_CATEGORIES.history;
-      const combined = buildCombinedCategoryGoogleImageUrl(cleanQuery, categoryId);
-
-      const categoryTabsHtml = Object.values(SLIDE_IMAGE_SEARCH_CATEGORIES).map(c => {
-        const isActive = c.id === categoryId;
-        return `<button type="button" onclick="switchSlideImageCategory('${slotId}', '${c.id}')"
-          class="px-1.5 py-0.5 rounded text-[10px] font-bold border transition cursor-pointer ${
-            isActive
-              ? "bg-violet-600 text-white border-violet-700"
-              : "bg-white hover:bg-violet-50 text-stone-600 border-stone-200"
-          }">
-          <i class="fa-solid ${c.icon} text-[9px] mr-0.5"></i>${escapeHtml(c.shortLabel)}
-        </button>`;
-      }).join("");
-
-      const siteButtonsHtml = cat.sites.map(s => {
-        const built = buildSiteGoogleImageUrl(cleanQuery, s.domain, { appendPoster: Boolean(s.appendPoster) });
-        const isHighlighted = explicitSite && explicitSite.includes(s.domain);
-        return `<a href="${built.url}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(built.queryText)}"
-          class="px-2 py-1 rounded-md border text-[10px] font-bold transition inline-flex items-center gap-1 ${
-            isHighlighted
-              ? "bg-violet-600 text-white border-violet-700 hover:bg-violet-700"
-              : "bg-white hover:bg-violet-50 text-violet-800 border-violet-200"
-          }">
-          <span>${escapeHtml(s.label)}</span>
-          <i class="fa-solid fa-arrow-up-right-from-square text-[8px] opacity-80"></i>
-        </a>`;
-      }).join("");
-
-      return `
-        <div class="px-2.5 py-2 bg-[#faf8f5] border-t border-[#ece6da] space-y-1.5">
-          <div class="flex items-center justify-between gap-1.5 flex-wrap">
-            <div class="flex items-center gap-1 flex-wrap">${categoryTabsHtml}</div>
-            <a href="${combined.url}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(combined.queryText)}"
-              class="px-2 py-0.5 rounded-md bg-violet-100 hover:bg-violet-200 text-violet-900 border border-violet-300 text-[10px] font-bold inline-flex items-center gap-1 flex-shrink-0 transition">
-              <i class="fa-solid fa-magnifying-glass text-[9px]"></i>
-              <span>통합 검색</span>
-            </a>
-          </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            ${siteButtonsHtml}
-          </div>
-        </div>
-      `;
-    }
-
-    async function switchSlideImageCategory(slotId, nextCategoryId) {
-      const slotEl = document.getElementById(slotId);
+    function renderSlideImageSlot(slotEl, rawQuery) {
       if (!slotEl) return;
-      const rawQuery = slotEl.getAttribute("data-image-query") || "";
-      const myGen = slideImageLoadGeneration;
-
-      if (nextCategoryId === "art") {
-        slotEl.innerHTML = `
-          <div class="slide-auto-image-card p-3 flex items-center gap-2 text-[11px] text-violet-700 bg-violet-50/40">
-            <i class="fa-solid fa-spinner fa-spin"></i>
-            <span>'${escapeHtml(rawQuery)}' 메트로폴리탄 미술관 검색 중...</span>
-          </div>
-        `;
-      }
-
-      const result = await searchImagesByKeyword(rawQuery, nextCategoryId);
-      if (myGen !== slideImageLoadGeneration || !isSlideImageEnabled) return;
-      renderSlideImageSlot(slotEl, rawQuery, result);
-    }
-
-    function renderSlideImageSlot(slotEl, query, searchResult) {
-      if (!slotEl) return;
-      const slotId = slotEl.getAttribute("data-image-slot-id") || "";
-      const meta = parseImageQueryMeta(query);
-      const item = searchResult && searchResult.item ? searchResult.item : null;
-      const categoryId = (searchResult && searchResult.category) || meta.category;
-      const cleanQuery = (searchResult && searchResult.cleanQuery) || meta.cleanQuery;
-      const explicitSite = (searchResult && searchResult.explicitSite) || meta.explicitSite;
-      const cat = SLIDE_IMAGE_SEARCH_CATEGORIES[categoryId] || SLIDE_IMAGE_SEARCH_CATEGORIES.history;
-
-      slideImageSlotState.set(slotId, { query, item, category: categoryId, cleanQuery, explicitSite });
-
-      const linksBlockHtml = buildSlideImageSearchLinksHtml(slotId, cleanQuery, categoryId, explicitSite);
-
-      if (!item || !item.url) {
-        const primarySite = cat.sites[0];
-        const primaryBuilt = buildSiteGoogleImageUrl(cleanQuery, primarySite.domain, { appendPoster: Boolean(primarySite.appendPoster) });
-        slotEl.innerHTML = `
-          <div class="slide-auto-image-card">
-            <div class="px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] text-stone-700 bg-white">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <i class="fa-solid ${cat.icon} text-violet-600 flex-shrink-0"></i>
-                <div class="min-w-0">
-                  <div class="font-bold text-stone-800 truncate">${escapeHtml(cleanQuery)}</div>
-                  <div class="text-[10px] text-stone-400 truncate">${escapeHtml(primaryBuilt.queryText)}</div>
-                </div>
-              </div>
-              <a href="${primaryBuilt.url}" target="_blank" rel="noopener noreferrer"
-                class="px-2 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-bold flex-shrink-0 transition inline-flex items-center gap-1">
-                <span>${escapeHtml(primarySite.label)}</span>
-                <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
-              </a>
-            </div>
-            ${linksBlockHtml}
-          </div>
-        `;
-        requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
-        return;
-      }
+      const cleanQuery = parseImageQueryClean(rawQuery);
+      const googleUrl = buildGoogleImageSearchUrl(cleanQuery);
+      const naverUrl = buildNaverImageSearchUrl(cleanQuery);
 
       slotEl.innerHTML = `
         <div class="slide-auto-image-card">
-          <div class="slide-auto-image-media">
-            <a href="${escapeHtml(item.pageUrl || item.url)}" target="_blank" rel="noopener noreferrer" title="클릭하여 원본 작품 페이지 보기" class="block">
-              <img src="${escapeHtml(item.url)}" alt="${escapeHtml(cleanQuery)}" loading="lazy"
-                onload="resizeAndRedrawSlideInkCanvas()"
-                onerror="handleSlideSlotImageError('${slotId}')">
-            </a>
-          </div>
-          <div class="px-2.5 py-1.5 bg-white border-t border-[#ece6da] flex items-center justify-between gap-2 text-[10px] text-stone-600">
+          <div class="px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] text-stone-700 bg-white flex-wrap sm:flex-nowrap">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              <span class="px-1.5 py-0.2 rounded bg-violet-100 text-violet-800 font-bold flex-shrink-0">${escapeHtml(item.source)}</span>
-              <span class="font-semibold text-stone-700 truncate" title="${escapeHtml(item.title)}">${escapeHtml(cleanQuery)}${item.title && item.title !== cleanQuery ? ` · ${escapeHtml(item.title)}` : ""}</span>
+              <i class="fa-regular fa-image text-violet-600 flex-shrink-0"></i>
+              <span class="font-bold text-stone-800 truncate" title="${escapeHtml(cleanQuery)}">${escapeHtml(cleanQuery)}</span>
             </div>
-            <a href="${escapeHtml(item.pageUrl || item.url)}" target="_blank" rel="noopener noreferrer"
-              class="px-1.5 py-0.5 rounded bg-stone-50 hover:bg-stone-100 text-stone-600 border border-stone-200 text-[10px] font-semibold transition flex-shrink-0" title="원본 페이지 열기">
-              <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
-            </a>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+              <a href="${googleUrl}" target="_blank" rel="noopener noreferrer" title="구글 이미지 전체 검색"
+                class="px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[10px] font-bold transition inline-flex items-center gap-1">
+                <i class="fa-brands fa-google text-[9px]"></i>
+                <span>구글 이미지</span>
+                <i class="fa-solid fa-arrow-up-right-from-square text-[8px] opacity-90"></i>
+              </a>
+              <a href="${naverUrl}" target="_blank" rel="noopener noreferrer" title="네이버 이미지 검색"
+                class="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold transition inline-flex items-center gap-1">
+                <span>네이버 이미지</span>
+                <i class="fa-solid fa-arrow-up-right-from-square text-[8px] opacity-80"></i>
+              </a>
+            </div>
           </div>
-          ${linksBlockHtml}
         </div>
       `;
-      requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
     }
 
-    function handleSlideSlotImageError(slotId) {
-      const st = slideImageSlotState.get(slotId);
-      const slotEl = document.getElementById(slotId);
-      if (!st || !slotEl) return;
-      renderSlideImageSlot(slotEl, st.query, {
-        item: null,
-        category: st.category,
-        cleanQuery: st.cleanQuery,
-        explicitSite: st.explicitSite
-      });
-    }
-
-    async function loadImagesForCurrentSlide() {
-      const myGen = ++slideImageLoadGeneration;
+    function loadImagesForCurrentSlide() {
+      slideImageLoadGeneration++;
       const slots = Array.from(document.querySelectorAll("#slideContent .slide-auto-image-slot"));
       if (slots.length === 0) return;
 
       slots.forEach(slot => {
         const q = slot.getAttribute("data-image-query") || "";
         slot.classList.remove("hidden");
-        slot.innerHTML = `
-          <div class="slide-auto-image-card p-3 flex items-center gap-2 text-[11px] text-violet-700 bg-violet-50/40">
-            <i class="fa-solid fa-spinner fa-spin"></i>
-            <span>'${escapeHtml(q)}' 이미지 검색 중...</span>
-          </div>
-        `;
+        renderSlideImageSlot(slot, q);
       });
       requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
-
-      await Promise.allSettled(slots.map(async (slot) => {
-        const q = slot.getAttribute("data-image-query") || "";
-        const searchResult = await searchImagesByKeyword(q);
-        if (myGen !== slideImageLoadGeneration || !isSlideImageEnabled) return;
-        renderSlideImageSlot(slot, q, searchResult);
-      }));
     }
 
     function renderNotionFormattedText(raw) {
@@ -8393,7 +8114,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v11";
+    const APP_VERSION = "v12";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
