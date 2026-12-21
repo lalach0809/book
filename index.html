@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v6)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v9)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -184,6 +184,61 @@
       color: #1c1917;
       padding: 1px 4px;
       border-radius: 3px;
+    }
+
+    /* 슬라이드 자동 검색 이미지 ([이미지: 키워드]) 스타일 */
+    .slide-image-tag-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.78em;
+      font-weight: 700;
+      color: #6d28d9;
+      background-color: #f5f3ff;
+      border: 1px solid #ddd6fe;
+      border-radius: 9999px;
+      padding: 1px 8px;
+      vertical-align: middle;
+      margin: 0 2px;
+      line-height: 1.5;
+    }
+    .slide-auto-image-slot {
+      margin: 6px 0 12px 0;
+    }
+    .slide-auto-image-card {
+      background-color: #ffffff;
+      border: 1px solid #e4dccb;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(60, 50, 35, 0.06);
+      max-width: 460px;
+    }
+    .slide-auto-image-media {
+      background-color: #f7f4ee;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 110px;
+      max-height: 280px;
+      overflow: hidden;
+    }
+    .slide-auto-image-media img {
+      max-width: 100%;
+      max-height: 280px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      display: block;
+      cursor: zoom-in;
+    }
+    @media (max-width: 640px) {
+      .slide-auto-image-card {
+        max-width: 100%;
+      }
+      .slide-auto-image-media,
+      .slide-auto-image-media img {
+        max-height: 220px;
+      }
     }
 
     /* 슬라이드 필기(형광펜/펜) 캔버스 오버레이 */
@@ -377,7 +432,7 @@
 
       <!-- 현재 수정 버전 배지 -->
       <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전">
-        v6
+        v9
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -532,6 +587,12 @@
                 <i class="fa-solid fa-xmark text-[10px]"></i>
               </button>
             </div>
+
+            <!-- 슬라이드 이미지 자동 검색 토글 버튼 (디폴트 OFF, 현재 슬라이드 전용) -->
+            <button type="button" onclick="toggleSlideImages()" id="btnSlideImageToggle" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-violet-50 hover:text-violet-700 hover:border-violet-300 shadow-2xs" title="현재 슬라이드의 [이미지: 키워드] 자동 검색 표시 (기본 OFF)">
+              <i class="fa-regular fa-image text-violet-600 text-xs"></i>
+              <span id="slideImageStatusText" class="text-[10px]">이미지 OFF</span>
+            </button>
 
             <!-- 프롬프터 토글 버튼 -->
             <button onclick="togglePrompter()" id="btnPrompterToggle" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 shadow-2xs" title="자동 글자 단위 프롬프터 모드">
@@ -3288,6 +3349,7 @@
       t = t.replace(/~~(.*?)~~/g, "$1");
       t = t.replace(/==(.*?)==/g, "$1");
       t = t.replace(/`([^`]+)`/g, "$1");
+      t = t.replace(/\[이미지\s*[:：]\s*[^\]]+\]/g, "");
       return t.trim();
     }
 
@@ -3664,12 +3726,16 @@
         `;
       }
 
+      // 슬라이드 전환 시 이미지 표시는 항상 OFF(디폴트)로 초기화
+      resetSlideImageStateForCurrentSlide();
+
       const contentElem = document.getElementById("slideContent");
       if (contentElem) {
         contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full">${renderNotionFormattedText(cur.body || "")}${completeButtonHtml}<div class='h-14 sm:h-16'></div><canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
         contentElem.scrollTop = 0;
         lastScrolledPrimaryAnchor = null;
         initSlideInkCanvas();
+        updateSlideImageButtonUI();
       }
 
       const allNodes = getFlattenedSlideNodes();
@@ -6843,6 +6909,263 @@
     }
 
 
+    // =========================================================================
+    // 슬라이드 내 [이미지: 키워드] 자동 검색 및 표시 (디폴트 OFF, 현재 슬라이드 전용)
+    // =========================================================================
+    const SLIDE_IMAGE_TAG_REGEX = /\[이미지\s*[:：]\s*([^\]]+?)\]/g;
+    let isSlideImageEnabled = false;
+    let slideImageLoadGeneration = 0;
+    const slideImageSearchCache = new Map();
+    const slideImageSlotState = new Map();
+
+    function extractImageQueriesFromLine(lineText) {
+      const queries = [];
+      if (!lineText) return queries;
+      const re = new RegExp(SLIDE_IMAGE_TAG_REGEX.source, "g");
+      let m;
+      while ((m = re.exec(lineText)) !== null) {
+        const q = (m[1] || "").trim();
+        if (q) queries.push(q);
+      }
+      return queries;
+    }
+
+    function buildSlideImageSlotsHtml(lineText, lineIdx, indentPaddingPx = 0) {
+      const queries = extractImageQueriesFromLine(lineText);
+      if (queries.length === 0) return "";
+      return queries.map((q, qIdx) => {
+        const slotId = `slide-img-slot-${lineIdx}-${qIdx}`;
+        return `<div class="slide-auto-image-slot hidden" id="${slotId}" data-image-slot-id="${slotId}" data-image-query="${escapeHtml(q)}" style="margin-left: ${indentPaddingPx}px"></div>`;
+      }).join("");
+    }
+
+    function resetSlideImageStateForCurrentSlide() {
+      isSlideImageEnabled = false;
+      slideImageLoadGeneration++;
+      slideImageSlotState.clear();
+      updateSlideImageButtonUI();
+    }
+
+    function updateSlideImageButtonUI() {
+      const btn = document.getElementById("btnSlideImageToggle");
+      const textEl = document.getElementById("slideImageStatusText");
+      if (!btn || !textEl) return;
+
+      const slots = document.querySelectorAll("#slideContent .slide-auto-image-slot");
+      const count = slots.length;
+      const countSuffix = count > 0 ? ` (${count})` : "";
+
+      if (isSlideImageEnabled) {
+        btn.className = "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-violet-600 text-white border-violet-700 shadow-xs";
+        const icon = btn.querySelector("i");
+        if (icon) icon.className = "fa-solid fa-image text-white text-xs";
+        textEl.textContent = `이미지 ON${countSuffix}`;
+        btn.title = "현재 슬라이드 이미지 표시 켜짐 (클릭 시 OFF)";
+      } else {
+        btn.className = count > 0
+          ? "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-violet-50 text-violet-800 border-violet-300 hover:bg-violet-100 shadow-2xs"
+          : "px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-violet-50 hover:text-violet-700 hover:border-violet-300 shadow-2xs";
+        const icon = btn.querySelector("i");
+        if (icon) icon.className = "fa-regular fa-image text-violet-600 text-xs";
+        textEl.textContent = `이미지 OFF${countSuffix}`;
+        btn.title = count > 0
+          ? `이 슬라이드에 [이미지: ...] 항목 ${count}개 있음 · 클릭하여 현재 슬라이드만 이미지 불러오기`
+          : "현재 슬라이드의 [이미지: 키워드] 자동 검색 표시 (기본 OFF)";
+      }
+    }
+
+    async function toggleSlideImages() {
+      if (isInlineEditing) {
+        alert("수정 모드에서는 이미지 표시를 전환할 수 없습니다.");
+        return;
+      }
+      const slots = Array.from(document.querySelectorAll("#slideContent .slide-auto-image-slot"));
+      if (!isSlideImageEnabled) {
+        if (slots.length === 0) {
+          showPlanToast("현재 슬라이드에 [이미지: 키워드] 태그가 없습니다.");
+          return;
+        }
+        isSlideImageEnabled = true;
+        updateSlideImageButtonUI();
+        await loadImagesForCurrentSlide();
+      } else {
+        isSlideImageEnabled = false;
+        slideImageLoadGeneration++;
+        slots.forEach(slot => slot.classList.add("hidden"));
+        updateSlideImageButtonUI();
+        requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
+      }
+    }
+
+    async function searchImagesByKeyword(query) {
+      const normalizedKey = (query || "").trim().toLowerCase();
+      if (!normalizedKey) return null;
+      if (slideImageSearchCache.has(normalizedKey)) {
+        return slideImageSearchCache.get(normalizedKey);
+      }
+
+      let bestImage = null;
+
+      // 1) 한국어 위키백과에서 가장 대표적인 1개 이미지만 검색
+      try {
+        const koUrl = `https://ko.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=3&prop=pageimages|info&inprop=url&piprop=thumbnail&pithumbsize=900&format=json&origin=*`;
+        const res = await fetch(koUrl);
+        if (res.ok) {
+          const data = await res.json();
+          const pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+          pages.sort((a, b) => (a.index || 999) - (b.index || 999));
+          const firstWithThumb = pages.find(p => p.thumbnail && p.thumbnail.source);
+          if (firstWithThumb) {
+            bestImage = {
+              url: firstWithThumb.thumbnail.source,
+              title: firstWithThumb.title || query,
+              source: "위키백과",
+              pageUrl: firstWithThumb.fullurl || `https://ko.wikipedia.org/wiki/${encodeURIComponent(firstWithThumb.title || query)}`
+            };
+          }
+        }
+      } catch (e) {
+        console.warn("한국어 위키백과 이미지 검색 실패:", e);
+      }
+
+      // 2) 결과가 없을 때만 위키미디어 공용(Commons)에서 대표 1개 검색
+      if (!bestImage) {
+        try {
+          const commonsUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(query)}&gsrlimit=3&prop=imageinfo&iiprop=url|mime&iiurlwidth=900&format=json&origin=*`;
+          const res = await fetch(commonsUrl);
+          if (res.ok) {
+            const data = await res.json();
+            const pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+            pages.sort((a, b) => (a.index || 999) - (b.index || 999));
+            for (const p of pages) {
+              const info = Array.isArray(p.imageinfo) ? p.imageinfo[0] : null;
+              if (!info) continue;
+              const mime = (info.mime || "").toLowerCase();
+              const imgUrl = info.thumburl || info.url;
+              if (imgUrl && (mime.includes("jpeg") || mime.includes("jpg") || mime.includes("png") || mime.includes("webp"))) {
+                bestImage = {
+                  url: imgUrl,
+                  title: (p.title || query).replace(/^File:/i, "").replace(/\.[^.]+$/, ""),
+                  source: "위키미디어",
+                  pageUrl: info.descriptionurl || imgUrl
+                };
+                break;
+              }
+            }
+          }
+        } catch (e) {
+          console.warn("위키미디어 공용 이미지 검색 실패:", e);
+        }
+      }
+
+      // 3) 그래도 없을 때만 영어 위키백과에서 대표 1개 검색
+      if (!bestImage) {
+        try {
+          const enUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=3&prop=pageimages|info&inprop=url&piprop=thumbnail&pithumbsize=900&format=json&origin=*`;
+          const res = await fetch(enUrl);
+          if (res.ok) {
+            const data = await res.json();
+            const pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+            pages.sort((a, b) => (a.index || 999) - (b.index || 999));
+            const firstWithThumb = pages.find(p => p.thumbnail && p.thumbnail.source);
+            if (firstWithThumb) {
+              bestImage = {
+                url: firstWithThumb.thumbnail.source,
+                title: firstWithThumb.title || query,
+                source: "Wikipedia",
+                pageUrl: firstWithThumb.fullurl || `https://en.wikipedia.org/wiki/${encodeURIComponent(firstWithThumb.title || query)}`
+              };
+            }
+          }
+        } catch (e) {
+          console.warn("영어 위키백과 이미지 검색 실패:", e);
+        }
+      }
+
+      slideImageSearchCache.set(normalizedKey, bestImage);
+      return bestImage;
+    }
+
+    function renderSlideImageSlot(slotEl, query, item) {
+      if (!slotEl) return;
+      const slotId = slotEl.getAttribute("data-image-slot-id") || "";
+      const googleSearchUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(query)}`;
+
+      if (!item || !item.url) {
+        slotEl.innerHTML = `
+          <div class="slide-auto-image-card p-2.5 flex items-center justify-between gap-2 text-[11px] text-stone-500">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i class="fa-regular fa-image text-stone-400"></i>
+              <span class="truncate"><strong>${escapeHtml(query)}</strong> 이미지를 찾지 못했습니다.</span>
+            </div>
+            <a href="${googleSearchUrl}" target="_blank" rel="noopener noreferrer"
+              class="px-2 py-0.5 rounded-md bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-[10px] font-bold flex-shrink-0 transition">
+              구글 검색 <i class="fa-solid fa-arrow-up-right-from-square text-[9px] ml-0.5"></i>
+            </a>
+          </div>
+        `;
+        requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
+        return;
+      }
+
+      slideImageSlotState.set(slotId, { query, item });
+
+      slotEl.innerHTML = `
+        <div class="slide-auto-image-card">
+          <div class="slide-auto-image-media">
+            <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" title="클릭하여 원본 이미지 보기" class="block">
+              <img src="${escapeHtml(item.url)}" alt="${escapeHtml(query)}" loading="lazy"
+                onload="resizeAndRedrawSlideInkCanvas()"
+                onerror="handleSlideSlotImageError('${slotId}')">
+            </a>
+          </div>
+          <div class="px-2.5 py-1.5 bg-[#faf8f5] border-t border-[#ece6da] flex items-center justify-between gap-2 text-[10px] text-stone-600">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <span class="px-1.5 py-0.2 rounded bg-violet-100 text-violet-800 font-bold flex-shrink-0">${escapeHtml(item.source)}</span>
+              <span class="font-semibold text-stone-700 truncate" title="${escapeHtml(item.title)}">${escapeHtml(query)}${item.title && item.title !== query ? ` · ${escapeHtml(item.title)}` : ""}</span>
+            </div>
+            <a href="${googleSearchUrl}" target="_blank" rel="noopener noreferrer"
+              class="px-1.5 py-0.5 rounded bg-white hover:bg-stone-100 text-stone-500 border border-stone-200 text-[10px] font-semibold transition flex-shrink-0" title="구글 이미지에서 더 보기">
+              <i class="fa-solid fa-magnifying-glass text-[9px]"></i>
+            </a>
+          </div>
+        </div>
+      `;
+      requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
+    }
+
+    function handleSlideSlotImageError(slotId) {
+      const st = slideImageSlotState.get(slotId);
+      const slotEl = document.getElementById(slotId);
+      if (!st || !slotEl) return;
+      renderSlideImageSlot(slotEl, st.query, null);
+    }
+
+    async function loadImagesForCurrentSlide() {
+      const myGen = ++slideImageLoadGeneration;
+      const slots = Array.from(document.querySelectorAll("#slideContent .slide-auto-image-slot"));
+      if (slots.length === 0) return;
+
+      slots.forEach(slot => {
+        const q = slot.getAttribute("data-image-query") || "";
+        slot.classList.remove("hidden");
+        slot.innerHTML = `
+          <div class="slide-auto-image-card p-3 flex items-center gap-2 text-[11px] text-violet-700 bg-violet-50/40">
+            <i class="fa-solid fa-spinner fa-spin"></i>
+            <span>'${escapeHtml(q)}' 이미지 검색 중...</span>
+          </div>
+        `;
+      });
+      requestAnimationFrame(() => resizeAndRedrawSlideInkCanvas());
+
+      await Promise.allSettled(slots.map(async (slot) => {
+        const q = slot.getAttribute("data-image-query") || "";
+        const bestItem = await searchImagesByKeyword(q);
+        if (myGen !== slideImageLoadGeneration || !isSlideImageEnabled) return;
+        renderSlideImageSlot(slot, q, bestItem);
+      }));
+    }
+
     function renderNotionFormattedText(raw) {
       if (!raw) return "<p class='text-stone-400 italic text-xs'>내용이 없습니다.</p>";
 
@@ -6899,6 +7222,7 @@
         const indentPaddingPx = indentLevel * (window.innerWidth < 768 ? 10 : 16);
 
         const trimmed = line.trim();
+        const imgSlotsHtml = buildSlideImageSlotsHtml(trimmed, lineIdx, indentPaddingPx);
 
         if (/^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
           closePrimaryGroup();
@@ -6908,17 +7232,17 @@
 
         if (trimmed.startsWith("### ")) {
           closePrimaryGroup();
-          html += `<h4 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(4).trim())}</h4>`;
+          html += `<h4 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(4).trim())}</h4>${imgSlotsHtml}`;
           return;
         }
         if (trimmed.startsWith("## ")) {
           closePrimaryGroup();
-          html += `<h3 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(3).trim())}</h3>`;
+          html += `<h3 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(3).trim())}</h3>${imgSlotsHtml}`;
           return;
         }
         if (trimmed.startsWith("# ")) {
           closePrimaryGroup();
-          html += `<h2 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(2).trim())}</h2>`;
+          html += `<h2 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(2).trim())}</h2>${imgSlotsHtml}`;
           return;
         }
 
@@ -6928,13 +7252,13 @@
           html += `<div data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${indentPaddingPx}px">
             <span class="text-base flex-shrink-0">${calloutMatch[1]}</span>
             <div class="flex-1 font-normal text-stone-800">${parseInline(calloutMatch[2])}</div>
-          </div>`;
+          </div>${imgSlotsHtml}`;
           return;
         }
 
         if (trimmed.startsWith(">")) {
           closePrimaryGroup();
-          html += `<blockquote data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(1).trim())}</blockquote>`;
+          html += `<blockquote data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed.substring(1).trim())}</blockquote>${imgSlotsHtml}`;
           return;
         }
 
@@ -6945,7 +7269,7 @@
           html += `<div data-tts-line="${lineIdx}" ${indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${indentPaddingPx}px">
             <input type="checkbox" ${isChecked ? 'checked' : ''} disabled class="w-3.5 h-3.5 rounded text-emerald-700">
             <span class="${isChecked ? 'line-through text-stone-400' : 'text-stone-800'}">${parseInline(text)}</span>
-          </div>`;
+          </div>${imgSlotsHtml}`;
           return;
         }
 
@@ -6964,7 +7288,7 @@
               ${style.icon}
             </span>
             <p class="flex-1 leading-[1.8] ${style.color}">${parseInline(content)}</p>
-          </div>`;
+          </div>${imgSlotsHtml}`;
           return;
         }
 
@@ -6979,14 +7303,14 @@
           html += `<div data-tts-line="${lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${indentPaddingPx}px">
             <span class="flex-shrink-0 ${numBadgeColor} px-1.5 py-0.2 rounded border border-[#dcd3c1] mt-1 text-[10px]">${numMatch[1]}</span>
             <p class="flex-1 leading-[1.8] text-stone-800">${parseInline(numMatch[2])}</p>
-          </div>`;
+          </div>${imgSlotsHtml}`;
           return;
         }
 
         if (indentLevel === 0) {
           closePrimaryGroup();
         }
-        html += `<p data-tts-line="${lineIdx}" ${indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed)}</p>`;
+        html += `<p data-tts-line="${lineIdx}" ${indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${indentPaddingPx}px">${parseInline(trimmed)}</p>${imgSlotsHtml}`;
       });
 
       closePrimaryGroup();
@@ -7003,6 +7327,7 @@
       t = t.replace(/~~(.*?)~~/g, '<del class="line-through text-stone-400">$1</del>');
       t = t.replace(/==(.*?)==/g, '<mark class="notion-highlight">$1</mark>');
       t = t.replace(/`([^`]+)`/g, '<code class="notion-inline-code">$1</code>');
+      t = t.replace(/\[이미지\s*[:：]\s*([^\]]+?)\]/g, '<span class="slide-image-tag-badge"><i class="fa-regular fa-image text-[0.9em]"></i>이미지: $1</span>');
       return t;
     }
 
@@ -7743,7 +8068,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v6";
+    const APP_VERSION = "v9";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
@@ -8225,9 +8550,47 @@
       ensureTodayBibleChapters(true, null);
     }
 
-    function onBibleBookChange(nextBookKey) {
-      if (!nextBookKey) return;
-      ensureTodayBibleChapters(true, nextBookKey);
+    function formatBibleChaptersRange(chapters) {
+      if (!Array.isArray(chapters) || chapters.length === 0) return "";
+
+      const groups = [];
+      chapters.forEach(ch => {
+        const bookName = (ch.bookLabel || ch.part || "").trim();
+        const rawTitle = String(ch.displayTitle || ch.section || ch.chapter || "").trim();
+        const numMatch = rawTitle.match(/(\d+)/);
+        const chapNum = numMatch ? parseInt(numMatch[1], 10) : null;
+
+        let lastGroup = groups[groups.length - 1];
+        if (!lastGroup || lastGroup.bookName !== bookName) {
+          lastGroup = { bookName, nums: [], rawTitles: [] };
+          groups.push(lastGroup);
+        }
+        if (chapNum !== null) lastGroup.nums.push(chapNum);
+        lastGroup.rawTitles.push(rawTitle);
+      });
+
+      return groups.map(g => {
+        if (g.nums.length === g.rawTitles.length && g.nums.length > 0) {
+          const ranges = [];
+          let start = g.nums[0];
+          let prev = g.nums[0];
+          for (let i = 1; i < g.nums.length; i++) {
+            const cur = g.nums[i];
+            if (cur === prev + 1) {
+              prev = cur;
+            } else {
+              ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+              start = cur;
+              prev = cur;
+            }
+          }
+          ranges.push(start === prev ? `${start}` : `${start}-${prev}`);
+          const rangeText = `${ranges.join(", ")}장`;
+          return g.bookName ? `${g.bookName} ${rangeText}` : rangeText;
+        }
+        const joined = g.rawTitles.filter(Boolean).join(", ");
+        return g.bookName ? `${g.bookName} ${joined}`.trim() : joined;
+      }).join(", ");
     }
 
     function toggleBibleChapterDone(idx) {
@@ -8236,6 +8599,23 @@
       state.chapters[idx].done = !state.chapters[idx].done;
       saveBibleTodayState(state);
       renderReadingPlanModal();
+    }
+
+    function toggleAllTodayBibleDone() {
+      const state = getBibleTodayState();
+      if (!state.chapters || state.chapters.length === 0) return;
+      const allDone = state.chapters.every(ch => Boolean(ch.done));
+      const nextVal = !allDone;
+      state.chapters.forEach(ch => { ch.done = nextVal; });
+      saveBibleTodayState(state);
+      renderReadingPlanModal();
+    }
+
+    function openFirstUnreadBibleChapterFromPlan() {
+      const state = getBibleTodayState();
+      if (!state.chapters || state.chapters.length === 0) return;
+      const firstUnreadIdx = state.chapters.findIndex(ch => !ch.done);
+      openBibleChapterFromPlan(firstUnreadIdx >= 0 ? firstUnreadIdx : 0);
     }
 
     function openBibleChapterFromPlan(idx) {
@@ -8270,62 +8650,39 @@
     function buildTodayBibleSectionHtml() {
       const state = getBibleTodayState();
       const totalCount = state.chapters.length;
-      const books = Array.isArray(state.availableBooks) ? state.availableBooks : [];
-      const distinctBooks = new Set(state.chapters.map(ch => ch.bookKey || ch.bookLabel || ch.chapter || ch.part));
-      const hasAddedOtherBook = distinctBooks.size > 1;
-
-      let bookSelectHtml = "";
-      if (books.length > 0) {
-        bookSelectHtml = `
-          <select onchange="onBibleBookChange(this.value)" ${isBibleLoading ? "disabled" : ""}
-            class="bg-white border border-amber-300 text-amber-950 rounded-md px-1.5 py-0.5 text-[11px] font-bold focus:outline-none max-w-[140px] truncate cursor-pointer">
-            ${books.map(b => {
-              const isDoneBook = typeof b.unreadCount === "number" && b.unreadCount === 0;
-              return `<option value="${escapeHtml(b.key)}" ${b.key === state.selectedBookKey ? "selected" : ""} ${isDoneBook ? "disabled" : ""}>${escapeHtml(b.label)}${isDoneBook ? " (완독)" : ""}</option>`;
-            }).join("")}
-          </select>
-        `;
-      } else if (state.selectedBookLabel) {
-        bookSelectHtml = `<span class="text-[11px] font-bold text-amber-900">${escapeHtml(state.selectedBookLabel)}</span>`;
-      }
 
       let innerHtml = "";
       if (isBibleLoading) {
-        innerHtml = `<div class="py-2 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1"></i>불러오는 중...</div>`;
+        innerHtml = `<div class="py-1.5 text-center text-[11px] text-amber-800"><i class="fa-solid fa-spinner fa-spin mr-1"></i>불러오는 중...</div>`;
       } else if (bibleLoadError) {
-        innerHtml = `<div class="py-1.5 text-[11px] text-rose-700 flex items-center justify-between gap-2">
+        innerHtml = `<div class="py-1 text-[11px] text-rose-700 flex items-center justify-between gap-2">
           <span class="truncate">${escapeHtml(bibleLoadError)}</span>
           <button type="button" onclick="repickTodayBibleChapters()" class="px-2 py-0.5 bg-white border border-rose-300 rounded text-[10px] font-bold flex-shrink-0">재시도</button>
         </div>`;
       } else if (state.allCompleted) {
-        innerHtml = `<div class="py-1.5 text-[11px] text-emerald-800 font-bold">성경 전체 완독 완료</div>`;
+        innerHtml = `<div class="py-1 text-[11px] text-emerald-800 font-bold">성경 전체 완독 완료</div>`;
       } else if (totalCount === 0) {
-        innerHtml = `<button type="button" onclick="repickTodayBibleChapters()" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold">4장 뽑기</button>`;
+        innerHtml = `<button type="button" onclick="repickTodayBibleChapters()" class="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] font-bold">오늘의 성경 뽑기</button>`;
       } else {
-        innerHtml = `<div class="grid grid-cols-2 gap-1.5">
-          ${state.chapters.map((ch, idx) => {
-            const chapterDisplay = hasAddedOtherBook
-              ? (ch.label || ch.displayTitle || ch.section || ch.chapter)
-              : (ch.displayTitle || ch.section || ch.chapter || ch.label);
-            return `
-            <div class="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border transition ${
-              ch.done ? "bg-emerald-50 border-emerald-200" : "bg-white border-amber-200/80"
-            }">
-              <label class="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
-                <input type="checkbox" ${ch.done ? "checked" : ""} onchange="toggleBibleChapterDone(${idx})"
-                  class="w-3.5 h-3.5 accent-emerald-600 flex-shrink-0 cursor-pointer">
-                <span class="text-[11px] font-bold truncate ${ch.done ? "line-through text-stone-400" : "text-stone-800"}" title="${escapeHtml(ch.label)}">
-                  ${escapeHtml(chapterDisplay)}
-                </span>
-              </label>
-              <button type="button" onclick="openBibleChapterFromPlan(${idx})"
-                class="px-1.5 py-0.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold flex-shrink-0 transition cursor-pointer">
-                읽기
-              </button>
-            </div>
-          `;
-          }).join("")}
-        </div>`;
+        const rangeLabel = formatBibleChaptersRange(state.chapters);
+        const allDone = state.chapters.every(ch => Boolean(ch.done));
+        innerHtml = `
+          <div class="px-2.5 py-2 rounded-lg border transition flex items-center justify-between gap-2 ${
+            allDone ? "bg-emerald-50/80 border-emerald-200" : "bg-white border-amber-200/80"
+          }">
+            <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+              <input type="checkbox" ${allDone ? "checked" : ""} onchange="toggleAllTodayBibleDone()"
+                class="w-4 h-4 accent-emerald-600 flex-shrink-0 cursor-pointer">
+              <span class="text-xs font-bold truncate ${allDone ? "line-through text-stone-400" : "text-stone-900"}" title="${escapeHtml(rangeLabel)}">
+                ${escapeHtml(rangeLabel)}
+              </span>
+            </label>
+            <button type="button" onclick="openFirstUnreadBibleChapterFromPlan()"
+              class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold flex-shrink-0 transition cursor-pointer">
+              읽기
+            </button>
+          </div>
+        `;
       }
 
       return `
@@ -8334,11 +8691,10 @@
             <div class="flex items-center gap-1.5 min-w-0">
               <i class="fa-solid fa-book-bible text-amber-700 text-xs"></i>
               <span class="font-bold text-amber-950 text-xs">성경</span>
-              ${bookSelectHtml}
             </div>
             <button type="button" onclick="repickTodayBibleChapters()" ${isBibleLoading ? "disabled" : ""}
               class="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 disabled:opacity-50 cursor-pointer"
-              title="다시 뽑기">
+              title="다른 성경 책 다시 뽑기">
               <i class="fa-solid fa-shuffle text-[9px]"></i>
             </button>
           </div>
