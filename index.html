@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v10)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v11)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -432,7 +432,7 @@
 
       <!-- 현재 수정 버전 배지 -->
       <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전">
-        v10
+        v11
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -8168,7 +8168,22 @@
       if (info && (info.status === "completed" || info.manualCompleted || Number(info.percent) >= 100)) {
         return true;
       }
+      if (genre === selectedGenre && title === currentBookData.title && currentBookData.tree) {
+        const curStats = getCurrentBookNodeStats();
+        if (curStats && curStats.status === "completed") {
+          return true;
+        }
+      }
       return false;
+    }
+
+    function shuffleArray(arr) {
+      const copy = Array.isArray(arr) ? [...arr] : [];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
     }
 
     function getKDCBooksSorted(filterGenres = null) {
@@ -8194,51 +8209,191 @@
       });
     }
 
-    function autoAssignPlanByKDC() {
-      const state = getReadingPlanState();
-      const deepPool = getKDCBooksSorted(KDC_DEEP_GENRES);
-      const lightPool = getKDCBooksSorted(KDC_LIGHT_GENRES);
+    function pickRandomUnreadBooks(count = 3, excludeKeys = new Set()) {
       const allPool = getKDCBooksSorted(KDC_GENRE_ORDER);
-      const used = new Set();
+      if (allPool.length === 0) return [];
 
-      const pick = (pool) => {
-        const found = pool.find(b => !used.has(`${b.genre}___${b.title}`));
-        if (found) {
-          used.add(`${found.genre}___${found.title}`);
-          return { genre: found.genre, title: found.title };
-        }
-        return { genre: "", title: "" };
-      };
+      // 성경은 상단 성경 전용 카드에서 별도 추천하므로 다른 도서가 충분할 때는 중복 제외
+      const nonBiblePool = allPool.filter(b => !(b.genre === "종교" && String(b.title).trim() === "성경"));
+      const basePool = nonBiblePool.length >= count ? nonBiblePool : allPool;
+
+      // 이전 추천과 겹치지 않는 후보를 우선 섞어서 선택
+      const freshPool = shuffleArray(basePool.filter(b => !excludeKeys.has(`${b.genre}___${b.title}`)));
+      const fallbackPool = shuffleArray(basePool.filter(b => excludeKeys.has(`${b.genre}___${b.title}`)));
+      const combined = [...freshPool, ...fallbackPool];
+
+      const picked = [];
+      const usedKeys = new Set();
+      const usedGenres = new Set();
+
+      // 1차: 가급적 서로 다른 분야에서 랜덤 추천
+      for (const b of combined) {
+        if (picked.length >= count) break;
+        const key = `${b.genre}___${b.title}`;
+        if (usedKeys.has(key) || usedGenres.has(b.genre)) continue;
+        usedKeys.add(key);
+        usedGenres.add(b.genre);
+        picked.push({ genre: b.genre, title: b.title });
+      }
+
+      // 2차: 부족한 슬롯은 분야 중복 허용하여 랜덤 채우기
+      for (const b of combined) {
+        if (picked.length >= count) break;
+        const key = `${b.genre}___${b.title}`;
+        if (usedKeys.has(key)) continue;
+        usedKeys.add(key);
+        picked.push({ genre: b.genre, title: b.title });
+      }
+
+      return picked;
+    }
+
+    function autoAssignPlanByKDC(silent = false) {
+      const state = getReadingPlanState();
+      const allPool = getKDCBooksSorted(KDC_GENRE_ORDER);
 
       if (allPool.length === 0) {
-        alert("아직 불러온 도서 목록이 없습니다. 상단 분야를 한 번 선택하거나 새로고침 후 다시 시도해주세요.");
+        if (!silent) {
+          alert("추천할 미완독 도서 목록이 없습니다. 상단 분야를 한 번 선택하거나 새로고침 후 다시 시도해주세요.");
+        }
         return;
       }
 
+      const labels = ["1세션 · 깊은 사유", "2세션 · 흐름·교양", "3세션 · 청취·복습"];
+      const usedAcrossGroups = new Set();
+
       ["A", "B"].forEach(gKey => {
-        const s1 = pick(deepPool.length ? deepPool : allPool);
-        const s2 = pick(lightPool.length ? lightPool : allPool);
-        const s3 = pick(allPool);
-        state.groups[gKey] = [
-          { ...s1, label: "1세션 · 깊은 사유" },
-          { ...s2, label: "2세션 · 흐름·교양" },
-          { ...s3, label: "3세션 · 청취·복습" }
-        ];
+        const picked = pickRandomUnreadBooks(3, usedAcrossGroups);
+        picked.forEach(b => usedAcrossGroups.add(`${b.genre}___${b.title}`));
+        state.groups[gKey] = [0, 1, 2].map(idx => ({
+          genre: picked[idx] ? picked[idx].genre : "",
+          title: picked[idx] ? picked[idx].title : "",
+          label: labels[idx]
+        }));
       });
 
       const todayKey = getTodayDateKey();
+      state.lastRecommendedDate = todayKey;
+      state.dailyLog[todayKey] = [false, false, false];
       delete state.dailyTargets[todayKey];
       saveReadingPlanState(state);
       syncPlanTargetForCurrentBook(false);
       isPlanEditMode = false;
       renderReadingPlanModal();
+      if (!silent) {
+        showPlanToast("완독한 도서를 제외하고 랜덤으로 추천했습니다.");
+      }
+    }
+
+    function repickTodayRandomBooks() {
+      const state = getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const groupKey = getTodayGroupKey(state);
+      const targetGroupKey = groupKey === "SUN" ? "A" : groupKey;
+      const currentSlots = state.groups[targetGroupKey] || [];
+      const excludeKeys = new Set(
+        currentSlots
+          .filter(s => s && s.genre && s.title)
+          .map(s => `${s.genre}___${s.title}`)
+      );
+
+      const picked = pickRandomUnreadBooks(3, excludeKeys);
+      if (picked.length === 0) {
+        alert("추천할 미완독 도서 목록이 없습니다. 상단 분야를 한 번 선택하거나 새로고침 후 다시 시도해주세요.");
+        return;
+      }
+
+      const labels = ["1세션 · 깊은 사유", "2세션 · 흐름·교양", "3세션 · 청취·복습"];
+      state.groups[targetGroupKey] = [0, 1, 2].map(idx => ({
+        genre: picked[idx] ? picked[idx].genre : "",
+        title: picked[idx] ? picked[idx].title : "",
+        label: (currentSlots[idx] && currentSlots[idx].label) || labels[idx]
+      }));
+
+      state.lastRecommendedDate = todayKey;
+      state.dailyLog[todayKey] = [false, false, false];
+      delete state.dailyTargets[todayKey];
+      saveReadingPlanState(state);
+      syncPlanTargetForCurrentBook(false);
+      renderReadingPlanModal();
+      showPlanToast(`완독한 도서를 제외하고 ${picked.length}권을 랜덤 추천했습니다.`);
+    }
+
+    function ensureTodayRandomPlanBooks() {
+      const state = getReadingPlanState();
+      const todayKey = getTodayDateKey();
+      const groupKey = getTodayGroupKey(state);
+      const targetGroupKey = groupKey === "SUN" ? "A" : groupKey;
+      const activeSlots = state.groups[targetGroupKey] || [];
+
+      const hasAnyBook = activeSlots.some(s => s && s.genre && s.title);
+      const isNewDay = state.lastRecommendedDate !== todayKey;
+
+      // 최초 실행이거나 날짜가 바뀌었으면 완독 제외 랜덤 추천 자동 갱신
+      if (!hasAnyBook || isNewDay) {
+        const excludeKeys = new Set(
+          activeSlots
+            .filter(s => s && s.genre && s.title)
+            .map(s => `${s.genre}___${s.title}`)
+        );
+        const picked = pickRandomUnreadBooks(3, excludeKeys);
+        if (picked.length > 0) {
+          const labels = ["1세션 · 깊은 사유", "2세션 · 흐름·교양", "3세션 · 청취·복습"];
+          state.groups[targetGroupKey] = [0, 1, 2].map(idx => ({
+            genre: picked[idx] ? picked[idx].genre : "",
+            title: picked[idx] ? picked[idx].title : "",
+            label: (activeSlots[idx] && activeSlots[idx].label) || labels[idx]
+          }));
+          state.lastRecommendedDate = todayKey;
+          delete state.dailyTargets[todayKey];
+          saveReadingPlanState(state);
+          syncPlanTargetForCurrentBook(false);
+        }
+        return;
+      }
+
+      // 같은 날이라도 슬롯 중 완독 처리된 도서가 있으면 해당 슬롯만 미완독 랜덤 도서로 자동 교체
+      let replaced = false;
+      const keepKeys = new Set(
+        activeSlots
+          .filter(s => s && s.genre && s.title && !isBookCompletedForPlan(s.genre, s.title))
+          .map(s => `${s.genre}___${s.title}`)
+      );
+
+      activeSlots.forEach((slot, idx) => {
+        if (slot && slot.genre && slot.title && isBookCompletedForPlan(slot.genre, slot.title)) {
+          const replacement = pickRandomUnreadBooks(1, keepKeys)[0];
+          if (replacement) {
+            keepKeys.add(`${replacement.genre}___${replacement.title}`);
+            slot.genre = replacement.genre;
+            slot.title = replacement.title;
+          } else {
+            slot.genre = "";
+            slot.title = "";
+          }
+          if (state.dailyTargets[todayKey] && state.dailyTargets[todayKey][idx]) {
+            delete state.dailyTargets[todayKey][idx];
+          }
+          if (Array.isArray(state.dailyLog[todayKey])) {
+            state.dailyLog[todayKey][idx] = false;
+          }
+          replaced = true;
+        }
+      });
+
+      if (replaced) {
+        saveReadingPlanState(state);
+        syncPlanTargetForCurrentBook(false);
+      } else {
+        syncPlanTargetForCurrentBook(false);
+      }
     }
 
 
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v10";
+    const APP_VERSION = "v11";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
@@ -8874,13 +9029,7 @@
     }
 
     function openReadingPlanModal() {
-      const state = getReadingPlanState();
-      const hasAnyBook = [...state.groups.A, ...state.groups.B].some(s => s.title);
-      if (!hasAnyBook) {
-        autoAssignPlanByKDC();
-      } else {
-        syncPlanTargetForCurrentBook(false);
-      }
+      ensureTodayRandomPlanBooks();
       openModal("readingPlanModal");
       renderReadingPlanModal();
       ensureTodayBibleChapters(false);
@@ -9000,8 +9149,8 @@
               <option value="daily" ${state.cycleMode === "daily" ? "selected" : ""}>매일 3권 고정</option>
             </select>
             <button type="button" onclick="autoAssignPlanByKDC()"
-              class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1">
-              <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i> 자동 배정
+              class="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer">
+              <i class="fa-solid fa-shuffle text-[10px]"></i> 랜덤 추천
             </button>
           </div>
         `;
@@ -9031,6 +9180,19 @@
 
       const booksHtml = `
         <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <i class="fa-solid fa-book-open text-emerald-600 text-xs"></i>
+              <span class="font-bold text-stone-800 text-xs">오늘의 추천 도서</span>
+              <span class="text-[10px] text-stone-400 font-medium">완독 제외</span>
+            </div>
+            <button type="button" onclick="repickTodayRandomBooks()"
+              class="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition flex items-center gap-1 flex-shrink-0 cursor-pointer"
+              title="완독한 도서를 제외하고 새로운 3권을 랜덤으로 다시 추천합니다">
+              <i class="fa-solid fa-shuffle text-[9px]"></i>
+              <span>다시 추천</span>
+            </button>
+          </div>
           ${activeSlots.map((slot, idx) => {
             const isDone = Boolean(doneArr[idx]);
             const hasBook = Boolean(slot.genre && slot.title);
