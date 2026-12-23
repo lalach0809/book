@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v12)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v13)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -432,7 +432,7 @@
 
       <!-- 현재 수정 버전 배지 -->
       <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전">
-        v12
+        v13
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -509,7 +509,7 @@
     <div id="mobileBackdrop" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-stone-900/40 backdrop-blur-xs z-40 hidden lg:hidden transition-opacity"></div>
 
     <!-- 좌측 목차 트리 사이드바 -->
-    <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 w-[70vw] max-w-[240px] sm:w-[220px] md:w-[210px] lg:w-[205px] bg-[#faf8f5] border-r border-[#e2dcd0] flex flex-col z-50 lg:z-10 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex-shrink-0">
+    <aside id="mainSidebar" class="fixed lg:static inset-y-0 left-0 w-[70vw] max-w-[240px] sm:w-[220px] md:w-[210px] lg:w-[410px] lg:max-w-[410px] bg-[#faf8f5] border-r border-[#e2dcd0] flex flex-col z-50 lg:z-10 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex-shrink-0">
       
       <!-- 상단 컨트롤 영역 -->
       <div class="p-2 border-b border-[#e2dcd0] bg-[#f4f1ea] space-y-1.5 flex-shrink-0">
@@ -8121,7 +8121,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v12";
+    const APP_VERSION = "v13";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
