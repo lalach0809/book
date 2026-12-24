@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v14)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v15)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -505,6 +505,41 @@
     }
 
     /* [3순위] 고스트(Ghost) 오버레이 타이핑 필사 스타일 */
+    .ghost-target-sublevel.ghost-target-active {
+      border-left: 3.5px solid #d97706 !important;
+    }
+    .ghost-tier-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      padding: 0px 5px;
+      margin-right: 5px;
+      border-radius: 9999px;
+      background-color: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      vertical-align: middle;
+      user-select: none;
+    }
+    .ghost-next-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      padding: 0px 6px;
+      margin-left: 6px;
+      border-radius: 9999px;
+      background-color: rgba(245, 158, 11, 0.14);
+      color: #b45309;
+      border: 1px dashed rgba(217, 119, 6, 0.45);
+      vertical-align: middle;
+      user-select: none;
+    }
     @keyframes ghostCaretBlink {
       0%, 49% { opacity: 1; }
       50%, 100% { opacity: 0; }
@@ -687,8 +722,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전 (빈칸·회상·필사 학습 기능 포함)">
-        v14
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전 (빈칸·회상·계층연속필사 v15)">
+        v15
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -7360,10 +7395,10 @@
     }
 
     // =========================================================================
-    // [1순위 · 2순위 · 3순위] 암기 및 이해 강화 학습 엔진
+    // [1순위 · 2순위 · 3순위] 암기 및 이해 강화 학습 엔진 (v15 계층 연속 필사 강화)
     // 1순위: 클로즈(Cloze) 자동 빈칸 뚫기 + 초성 힌트
     // 2순위: 1차 글머리 아코디언 백지 회상 (하위 논거 접기/블러 + 단일 계층 대응)
-    // 3순위: 고스트(Ghost) 오버레이 타이핑 필사 (전문/핵심어, 원문/초성 밑그림, 한글 IME 완벽 호환)
+    // 3순위: 고스트(Ghost) 오버레이 타이핑 필사 (1차→2차→3차 하위 계층 직행 & 자동 줄넘김)
     // =========================================================================
     let isClozeModeActive = false;
     let clozeDifficulty = "core"; // "core" | "deep"
@@ -7380,6 +7415,9 @@
     let isTranscriptionActive = false;
     let transcriptionScope = "full"; // "full" | "keyword"
     let transcriptionGhostStyle = "full"; // "full" | "choseong"
+    let transcriptionAutoAdvanceLineEnd = localStorage.getItem("BOOK_TRANSCRIBE_AUTO_LINE_END") !== "false"; // 기본 ON
+    let transcriptionAutoNextSlide = localStorage.getItem("BOOK_TRANSCRIBE_AUTO_NEXT_SLIDE") === "true"; // 기본 OFF (Enter로 이동 또는 ON 시 자동)
+    let transcribeAutoSlideTimer = null;
     let currentSlideTranscribeTargets = [];
     let transcribeProgressMap = {};
     let activeTranscribeIdx = 0;
@@ -7421,6 +7459,13 @@
       "ㅝ": ["ㅜ", "ㅓ"], "ㅞ": ["ㅜ", "ㅔ"], "ㅟ": ["ㅜ", "ㅣ"],
       "ㅢ": ["ㅡ", "ㅣ"]
     };
+
+    function clearTranscribeAutoSlideTimer() {
+      if (transcribeAutoSlideTimer) {
+        clearTimeout(transcribeAutoSlideTimer);
+        transcribeAutoSlideTimer = null;
+      }
+    }
 
     function decomposeCharToAtomicJamo(ch) {
       if (!ch) return [];
@@ -7481,6 +7526,18 @@
       return t.replace(/\s+/g, " ").trim();
     }
 
+    // 필사 전용 텍스트 정규화: 키보드로 입력 불가능한 제로폭 공백·괄호 한자 병기·말줄임표·전각 기호 정리
+    function normalizeTextForTranscription(str) {
+      if (!str) return "";
+      let t = stripInlineMarkdownPlain(str);
+      t = t.replace(/[\u200B-\u200D\uFEFF]/g, "");
+      t = t.replace(/[（(]\s*[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF][\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF\s,·、]*[）)]/g, "");
+      t = t.replace(/[…⋯]/g, "...");
+      t = t.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+      t = t.replace(/[\u00A0\u3000]/g, " ");
+      return t.replace(/\s+/g, " ").trim();
+    }
+
     function normalizeLineArrows(str) {
       if (!str) return "";
       return String(str)
@@ -7512,7 +7569,6 @@
       const text = normalizeLineArrows(rawContent || "");
       if (!text.trim()) return [];
 
-      // [이미지: ...] 구간 보호
       const protectedRanges = [];
       const imgRe = /\[이미지\s*[:：]\s*[^\]]+?\]/g;
       let im;
@@ -7532,7 +7588,7 @@
 
       const spans = [];
 
-      // 1단계: 명시적 강조 구문 (**굵게**, ==형광펜==, `인라인코드`) 통합 스캔
+      // 1단계: 명시적 강조 구문 (**굵게**, ==형광펜==, `인라인코드`)
       const emphasisRe = /(\*\*([^\n*]+?)\*\*|==([^\n=]+?)==|`([^`\n]+?)`)/g;
       let em;
       while ((em = emphasisRe.exec(text)) !== null) {
@@ -7546,16 +7602,13 @@
         }
       }
 
-      const hasEmphasis = spans.length > 0;
-
-      // 2단계: 화살표(->) 뒤 결론 구문 (심화 모드이거나 해당 줄/화살표 뒤에 강조가 없을 때)
+      // 2단계: 화살표(->) 뒤 결론 구문
       const arrowRe = /->\s*([^\n]+?)(?=\s*->|$)/g;
       let am;
       while ((am = arrowRe.exec(text)) !== null) {
         const rhsRaw = am[1];
         const rhsStart = am.index + am[0].indexOf(rhsRaw);
         let rhsCandidate = rhsRaw.replace(/\s*\[이미지\s*[:：]\s*[^\]]+?\]\s*/g, "").trim();
-        // 너무 긴 문장이면 쉼표/세미콜론/마침표 기준으로 핵심 결론절만 추출
         if (rhsCandidate.length > 26) {
           const clauseMatch = rhsCandidate.match(/^([^,.;!?，。]{3,28})/);
           if (clauseMatch) rhsCandidate = clauseMatch[1].trim();
@@ -7574,7 +7627,7 @@
         }
       }
 
-      // 3단계: '개념어: 설명' 형태의 앞 개념어 (심화 모드이거나 현재 줄에 아직 타겟이 없을 때)
+      // 3단계: '개념어: 설명' 형태의 앞 개념어
       if (difficulty === "deep" || spans.length === 0) {
         const colonMatch = text.match(/^([^:：\-><]{2,20}?)\s*[:：]\s+\S/);
         if (colonMatch) {
@@ -7590,9 +7643,8 @@
         }
       }
 
-      // 4단계: 스마트 폴백 (평문 슬라이드이거나 심화 모드에서 해당 줄에 추출된 빈칸이 없을 때)
+      // 4단계: 스마트 폴백
       if (spans.length === 0 && (allowFallback || difficulty === "deep")) {
-        // 따옴표('...', "...")나 괄호 안 핵심 용어 우선 탐색
         const quotedMatch = text.match(/['"“‘]([^'"”’\n]{2,18})['"”’]/);
         if (quotedMatch) {
           const qText = quotedMatch[1].trim();
@@ -7605,7 +7657,6 @@
             }
           }
         }
-        // 여전히 없으면 조사(은/는/이/가/을/를/의) 앞의 2~8자 핵심 명사 어절 탐색
         if (spans.length === 0) {
           const nounRe = /([가-힣A-Za-z0-9]{2,10})(?:은|는|이|가|을|를|의|와|과)(?=\s|$)/g;
           let nm;
@@ -7620,7 +7671,6 @@
             }
           }
         }
-        // 그래도 없으면 첫 번째 2자 이상 의미 어절 선택
         if (spans.length === 0) {
           const wordMatch = text.match(/([가-힣A-Za-z0-9]{2,12})/);
           if (wordMatch) {
@@ -7671,15 +7721,21 @@
       return `<button type="button" class="cloze-chip" data-cloze-id="${clozeId}" data-state="masked" onclick="onClozeChipClick(event, ${clozeId})" title="${nextActionLabel}"><i class="fa-solid fa-circle-question text-[0.78em] opacity-75"></i><span>?</span><span class="text-[0.74em] opacity-65 font-mono">(${charLen})</span></button>`;
     }
 
-    function registerInlineKeywordTranscribeSlot(answerText) {
+    function registerInlineKeywordTranscribeSlot(answerText, tier = 1, depth = 0) {
+      const cleanAnswer = normalizeTextForTranscription(answerText);
+      if (!cleanAnswer) return escapeHtml(answerText);
       const tId = currentSlideTranscribeTargets.length;
+      const subClass = tier > 1 ? " ghost-target-sublevel" : "";
       currentSlideTranscribeTargets.push({
         id: tId,
-        text: answerText,
-        hintText: extractInitialHint(answerText),
-        isInline: true
+        text: cleanAnswer,
+        hintText: extractInitialHint(cleanAnswer),
+        isInline: true,
+        tier: tier,
+        depth: depth,
+        nextIsChildHierarchy: false
       });
-      return `<span class="ghost-target-box ghost-target-inline" id="ghostBox_${tId}" data-transcribe-id="${tId}" onclick="activateTranscriptionTarget(${tId}, event)"><span id="ghostRender_${tId}"></span></span>`;
+      return `<span class="ghost-target-box ghost-target-inline${subClass}" id="ghostBox_${tId}" data-transcribe-id="${tId}" onclick="activateTranscriptionTarget(${tId}, event)"><span id="ghostRender_${tId}"></span></span>`;
     }
 
     function formatPlainFragmentInline(fragment) {
@@ -7697,7 +7753,7 @@
       return t;
     }
 
-    function parseInline(text) {
+    function parseInline(text, tier = 1, depth = 0) {
       const isKeywordTranscribe = isTranscriptionActive && transcriptionScope === "keyword";
       if (!isClozeModeActive && !isKeywordTranscribe) {
         return formatPlainFragmentInline(text);
@@ -7717,7 +7773,7 @@
           outHtml += formatPlainFragmentInline(normalized.slice(cursor, sp.start));
         }
         if (isKeywordTranscribe) {
-          outHtml += registerInlineKeywordTranscribeSlot(sp.answer);
+          outHtml += registerInlineKeywordTranscribeSlot(sp.answer, tier, depth);
         } else {
           const clozeId = currentSlideClozeItems.length;
           currentSlideClozeItems.push({
@@ -7738,7 +7794,6 @@
 
     function splitFlatLineForRecall(rawContent) {
       const norm = normalizeLineArrows(rawContent || "");
-      // 1) 화살표(->) 기준 분리
       const arrowIdx = norm.indexOf("->");
       if (arrowIdx > 1 && arrowIdx < norm.length - 3) {
         return {
@@ -7746,7 +7801,6 @@
           rest: norm.slice(arrowIdx + 2).trim()
         };
       }
-      // 2) 콜론(: / ：) 기준 분리 (단, [이미지: ...] 내부 콜론 제외)
       const colonMatch = norm.match(/^([^:：\[]+[:：])\s+(.+)$/);
       if (colonMatch && colonMatch[1].length <= 26) {
         return {
@@ -7754,7 +7808,6 @@
           rest: colonMatch[2].trim()
         };
       }
-      // 3) 일반 문장: 앞 1~2어절(단서) + 뒷 서술부 분리
       const words = norm.trim().split(/\s+/);
       if (words.length >= 3) {
         const cueWordCount = words[0].length >= 5 ? 1 : 2;
@@ -7766,19 +7819,34 @@
       return null;
     }
 
-    function registerFullLineTranscribeSlot(rawContent) {
-      const cleanTarget = stripInlineMarkdownPlain(rawContent);
+    function registerFullLineTranscribeSlot(rawContent, tier = 1, depth = 0) {
+      const cleanTarget = normalizeTextForTranscription(rawContent);
       if (!cleanTarget) return "";
       const tId = currentSlideTranscribeTargets.length;
+      const subClass = tier > 1 ? " ghost-target-sublevel" : "";
       currentSlideTranscribeTargets.push({
         id: tId,
         text: cleanTarget,
         hintText: extractInitialHint(cleanTarget),
-        isInline: false
+        isInline: false,
+        tier: tier,
+        depth: depth,
+        nextIsChildHierarchy: false
       });
-      return `<div class="ghost-target-box ghost-target-block" id="ghostBox_${tId}" data-transcribe-id="${tId}" onclick="activateTranscriptionTarget(${tId}, event)"><div id="ghostRender_${tId}" class="leading-[1.8]"></div></div>`;
+      return `<div class="ghost-target-box ghost-target-block${subClass}" id="ghostBox_${tId}" data-transcribe-id="${tId}" onclick="activateTranscriptionTarget(${tId}, event)"><div id="ghostRender_${tId}" class="leading-[1.8]"></div></div>`;
     }
 
+    function finalizeTranscribeTargetHierarchyMeta() {
+      for (let i = 0; i < currentSlideTranscribeTargets.length; i++) {
+        const cur = currentSlideTranscribeTargets[i];
+        const nxt = currentSlideTranscribeTargets[i + 1];
+        cur.nextIsChildHierarchy = Boolean(nxt && nxt.tier > cur.tier);
+      }
+    }
+
+    // 2-Pass AST 렌더러:
+    // Pass 1에서는 블록/하위계층 트리만 수집하고 슬롯 등록을 전혀 수행하지 않으며,
+    // Pass 2에서 항상 [1차 상위 글머리 -> 2차 하위 계층 -> 3차 하위 계층 -> 다음 1차 글머리] 순서로 등록·렌더링합니다.
     function renderNotionFormattedText(raw) {
       if (!raw) return "<p class='text-stone-400 italic text-xs'>내용이 없습니다.</p>";
 
@@ -7817,6 +7885,7 @@
         { icon: '<i class="fa-solid fa-minus text-[6px] text-stone-400"></i>', color: "text-stone-600" }
       ];
 
+      // -------------------- Pass 1: 계층 구조 AST 생성 --------------------
       lines.forEach((line, lineIdx) => {
         if (line.trim().startsWith("```")) {
           flushGroup();
@@ -7826,8 +7895,8 @@
           } else {
             inCodeBlock = false;
             blocks.push({
-              type: "raw",
-              html: `<pre data-scroll-anchor="true" class="notion-code"><code>${escapeHtml(codeBuffer)}</code></pre>`
+              type: "code",
+              codeBuffer
             });
           }
           return;
@@ -7840,9 +7909,9 @@
 
         if (!line.trim()) {
           if (activeGroup) {
-            activeGroup.children.push({ isSpacer: true, html: "<div class='h-2'></div>" });
+            activeGroup.children.push({ isSpacer: true });
           } else {
-            blocks.push({ type: "raw", html: "<div class='h-2'></div>" });
+            blocks.push({ type: "spacer" });
           }
           return;
         }
@@ -7861,37 +7930,46 @@
 
         if (/^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
           flushGroup();
-          blocks.push({ type: "raw", html: `<hr class="notion-hr" />` });
+          blocks.push({ type: "hr" });
           return;
         }
 
         if (trimmed.startsWith("### ")) {
           flushGroup();
-          const cText = trimmed.substring(4).trim();
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(cText) : parseInline(cText);
           blocks.push({
-            type: "raw",
-            html: `<h4 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${indentPaddingPx}px">${inner}</h4>${imgSlotsHtml}`
+            type: "heading",
+            level: 3,
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: trimmed.substring(4).trim(),
+            imgSlotsHtml
           });
           return;
         }
         if (trimmed.startsWith("## ")) {
           flushGroup();
-          const cText = trimmed.substring(3).trim();
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(cText) : parseInline(cText);
           blocks.push({
-            type: "raw",
-            html: `<h3 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${indentPaddingPx}px">${inner}</h3>${imgSlotsHtml}`
+            type: "heading",
+            level: 2,
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: trimmed.substring(3).trim(),
+            imgSlotsHtml
           });
           return;
         }
         if (trimmed.startsWith("# ")) {
           flushGroup();
-          const cText = trimmed.substring(2).trim();
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(cText) : parseInline(cText);
           blocks.push({
-            type: "raw",
-            html: `<h2 data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${indentPaddingPx}px">${inner}</h2>${imgSlotsHtml}`
+            type: "heading",
+            level: 1,
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: trimmed.substring(2).trim(),
+            imgSlotsHtml
           });
           return;
         }
@@ -7899,42 +7977,47 @@
         const calloutMatch = trimmed.match(/^([💡📌⚠️ℹ️🚨📝✅🔍🎯📖🌱🕊️])\s*(.*)/);
         if (calloutMatch) {
           flushGroup();
-          const cText = calloutMatch[2];
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(cText) : parseInline(cText);
           blocks.push({
-            type: "raw",
-            html: `<div data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${indentPaddingPx}px">
-              <span class="text-base flex-shrink-0">${calloutMatch[1]}</span>
-              <div class="flex-1 font-normal text-stone-800">${inner}</div>
-            </div>${imgSlotsHtml}`
+            type: "callout",
+            icon: calloutMatch[1],
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: calloutMatch[2],
+            imgSlotsHtml
           });
           return;
         }
 
         if (trimmed.startsWith(">")) {
           flushGroup();
-          const cText = trimmed.substring(1).trim();
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(cText) : parseInline(cText);
           blocks.push({
-            type: "raw",
-            html: `<blockquote data-tts-line="${lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${indentPaddingPx}px">${inner}</blockquote>${imgSlotsHtml}`
+            type: "quote",
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: trimmed.substring(1).trim(),
+            imgSlotsHtml
           });
           return;
         }
 
         if (trimmed.startsWith("[ ] ") || trimmed.startsWith("[x] ")) {
           if (indentLevel === 0) flushGroup();
-          const isChecked = trimmed.startsWith("[x] ");
-          const cText = trimmed.substring(4);
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(cText) : parseInline(cText);
-          const itemHtml = `<div data-tts-line="${lineIdx}" ${indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${indentPaddingPx}px">
-            <input type="checkbox" ${isChecked ? "checked" : ""} disabled class="w-3.5 h-3.5 rounded text-emerald-700">
-            <span class="flex-1 ${isChecked ? "line-through text-stone-400" : "text-stone-800"}">${inner}</span>
-          </div>${imgSlotsHtml}`;
+          const checkNode = {
+            isSpacer: false,
+            kind: "checkbox",
+            isChecked: trimmed.startsWith("[x] "),
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: trimmed.substring(4),
+            imgSlotsHtml
+          };
           if (activeGroup && indentLevel > 0) {
-            activeGroup.children.push({ isSpacer: false, html: itemHtml });
+            activeGroup.children.push(checkNode);
           } else {
-            blocks.push({ type: "raw", html: itemHtml });
+            blocks.push({ type: "standaloneItem", item: checkNode });
           }
           return;
         }
@@ -7948,6 +8031,7 @@
             activeGroup = {
               type: "primaryGroup",
               lineIdx,
+              indentLevel: 0,
               indentPaddingPx,
               rawContent: content,
               prefixHtml: `<span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">${style.icon}</span>`,
@@ -7956,15 +8040,20 @@
               children: []
             };
           } else {
-            const inner = isFullTranscribe ? registerFullLineTranscribeSlot(content) : parseInline(content);
-            const childHtml = `<div data-tts-line="${lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${indentPaddingPx}px">
-              <span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">${style.icon}</span>
-              <p class="flex-1 leading-[1.8] ${style.color}">${inner}</p>
-            </div>${imgSlotsHtml}`;
+            const bulletChild = {
+              isSpacer: false,
+              kind: "bullet",
+              lineIdx,
+              indentLevel,
+              indentPaddingPx,
+              rawContent: content,
+              style,
+              imgSlotsHtml
+            };
             if (activeGroup) {
-              activeGroup.children.push({ isSpacer: false, html: childHtml });
+              activeGroup.children.push(bulletChild);
             } else {
-              blocks.push({ type: "raw", html: childHtml });
+              blocks.push({ type: "standaloneItem", item: bulletChild });
             }
           }
           return;
@@ -7979,6 +8068,7 @@
             activeGroup = {
               type: "primaryGroup",
               lineIdx,
+              indentLevel: 0,
               indentPaddingPx,
               rawContent: numMatch[2],
               prefixHtml: prefixBadge,
@@ -7987,15 +8077,20 @@
               children: []
             };
           } else {
-            const inner = isFullTranscribe ? registerFullLineTranscribeSlot(numMatch[2]) : parseInline(numMatch[2]);
-            const childHtml = `<div data-tts-line="${lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${indentPaddingPx}px">
-              ${prefixBadge}
-              <p class="flex-1 leading-[1.8] text-stone-800">${inner}</p>
-            </div>${imgSlotsHtml}`;
+            const numChild = {
+              isSpacer: false,
+              kind: "numbered",
+              lineIdx,
+              indentLevel,
+              indentPaddingPx,
+              rawContent: numMatch[2],
+              prefixBadge,
+              imgSlotsHtml
+            };
             if (activeGroup) {
-              activeGroup.children.push({ isSpacer: false, html: childHtml });
+              activeGroup.children.push(numChild);
             } else {
-              blocks.push({ type: "raw", html: childHtml });
+              blocks.push({ type: "standaloneItem", item: numChild });
             }
           }
           return;
@@ -8006,17 +8101,25 @@
           blocks.push({
             type: "flatParagraph",
             lineIdx,
+            indentLevel: 0,
             indentPaddingPx,
             rawContent: trimmed,
             imgSlotsHtml
           });
         } else {
-          const inner = isFullTranscribe ? registerFullLineTranscribeSlot(trimmed) : parseInline(trimmed);
-          const pHtml = `<p data-tts-line="${lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${indentPaddingPx}px">${inner}</p>${imgSlotsHtml}`;
+          const paraChild = {
+            isSpacer: false,
+            kind: "paragraph",
+            lineIdx,
+            indentLevel,
+            indentPaddingPx,
+            rawContent: trimmed,
+            imgSlotsHtml
+          };
           if (activeGroup) {
-            activeGroup.children.push({ isSpacer: false, html: pHtml });
+            activeGroup.children.push(paraChild);
           } else {
-            blocks.push({ type: "raw", html: pHtml });
+            blocks.push({ type: "standaloneItem", item: paraChild });
           }
         }
       });
@@ -8031,16 +8134,103 @@
         currentSlideAccordionIsFlatFallback = true;
       }
 
+      // 하위 노드 개별 렌더 헬퍼 (Pass 2에서 1차 글머리 바로 직후 순서대로 호출됨!)
+      const renderChildItemHtml = (ch, tier) => {
+        if (ch.isSpacer) return "<div class='h-2'></div>";
+        const effectiveTier = tier || (ch.indentLevel > 0 ? 2 : 1);
+
+        if (ch.kind === "checkbox") {
+          const inner = isFullTranscribe
+            ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
+            : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
+          return `<div data-tts-line="${ch.lineIdx}" ${ch.indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${ch.indentPaddingPx}px">
+            <input type="checkbox" ${ch.isChecked ? "checked" : ""} disabled class="w-3.5 h-3.5 rounded text-emerald-700">
+            <span class="flex-1 ${ch.isChecked ? "line-through text-stone-400" : "text-stone-800"}">${inner}</span>
+          </div>${ch.imgSlotsHtml}`;
+        }
+
+        if (ch.kind === "bullet") {
+          const inner = isFullTranscribe
+            ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
+            : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
+          return `<div data-tts-line="${ch.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${ch.indentPaddingPx}px">
+            <span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">${ch.style.icon}</span>
+            <div class="flex-1 leading-[1.8] ${ch.style.color}">${inner}</div>
+          </div>${ch.imgSlotsHtml}`;
+        }
+
+        if (ch.kind === "numbered") {
+          const inner = isFullTranscribe
+            ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
+            : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
+          return `<div data-tts-line="${ch.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${ch.indentPaddingPx}px">
+            ${ch.prefixBadge}
+            <div class="flex-1 leading-[1.8] text-stone-800">${inner}</div>
+          </div>${ch.imgSlotsHtml}`;
+        }
+
+        // kind === "paragraph"
+        const inner = isFullTranscribe
+          ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
+          : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
+        const tag = isFullTranscribe ? "div" : "p";
+        return `<${tag} data-tts-line="${ch.lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${ch.indentPaddingPx}px">${inner}</${tag}>${ch.imgSlotsHtml}`;
+      };
+
+      // -------------------- Pass 2: 위→아래 계층 순서대로 등록 및 HTML 렌더링 --------------------
       let html = "";
       blocks.forEach(b => {
-        if (b.type === "raw") {
-          html += b.html;
+        if (b.type === "code") {
+          html += `<pre data-scroll-anchor="true" class="notion-code"><code>${escapeHtml(b.codeBuffer)}</code></pre>`;
+          return;
+        }
+        if (b.type === "spacer") {
+          html += "<div class='h-2'></div>";
+          return;
+        }
+        if (b.type === "hr") {
+          html += `<hr class="notion-hr" />`;
+          return;
+        }
+        if (b.type === "heading") {
+          const inner = isFullTranscribe
+            ? registerFullLineTranscribeSlot(b.rawContent, 1, b.indentLevel)
+            : parseInline(b.rawContent, 1, b.indentLevel);
+          if (b.level === 3) {
+            html += `<h4 data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${b.indentPaddingPx}px">${inner}</h4>${b.imgSlotsHtml}`;
+          } else if (b.level === 2) {
+            html += `<h3 data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${b.indentPaddingPx}px">${inner}</h3>${b.imgSlotsHtml}`;
+          } else {
+            html += `<h2 data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${b.indentPaddingPx}px">${inner}</h2>${b.imgSlotsHtml}`;
+          }
+          return;
+        }
+        if (b.type === "callout") {
+          const inner = isFullTranscribe
+            ? registerFullLineTranscribeSlot(b.rawContent, 1, b.indentLevel)
+            : parseInline(b.rawContent, 1, b.indentLevel);
+          html += `<div data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${b.indentPaddingPx}px">
+            <span class="text-base flex-shrink-0">${b.icon}</span>
+            <div class="flex-1 font-normal text-stone-800">${inner}</div>
+          </div>${b.imgSlotsHtml}`;
+          return;
+        }
+        if (b.type === "quote") {
+          const inner = isFullTranscribe
+            ? registerFullLineTranscribeSlot(b.rawContent, 1, b.indentLevel)
+            : parseInline(b.rawContent, 1, b.indentLevel);
+          html += `<blockquote data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${b.indentPaddingPx}px">${inner}</blockquote>${b.imgSlotsHtml}`;
+          return;
+        }
+        if (b.type === "standaloneItem") {
+          const stTier = b.item.indentLevel > 0 ? 2 : 1;
+          html += renderChildItemHtml(b.item, stTier);
           return;
         }
 
         if (b.type === "flatParagraph") {
           if (isFullTranscribe) {
-            html += `<div data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 mb-1.5" style="margin-left: ${b.indentPaddingPx}px">${registerFullLineTranscribeSlot(b.rawContent)}</div>${b.imgSlotsHtml}`;
+            html += `<div data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 mb-1.5" style="margin-left: ${b.indentPaddingPx}px">${registerFullLineTranscribeSlot(b.rawContent, 1, 0)}</div>${b.imgSlotsHtml}`;
             return;
           }
           if (isAccordionRecallActive && currentSlideAccordionIsFlatFallback) {
@@ -8049,8 +8239,8 @@
               const gId = currentSlideAccordionGroups.length;
               currentSlideAccordionGroups.push({ id: gId, childCount: 1, isFlat: true });
               const isExp = accordionExpandedSet.has(gId);
-              const cueHtml = parseInline(splitObj.cue);
-              const restHtml = parseInline(splitObj.rest);
+              const cueHtml = parseInline(splitObj.cue, 1, 0);
+              const restHtml = parseInline(splitObj.rest, 1, 0);
               let answerPartHtml = "";
               if (isExp) {
                 answerPartHtml = ` <span class="text-teal-950 bg-teal-50/70 px-1.5 py-0.5 rounded border border-teal-200/80">${restHtml}</span> <button type="button" onclick="toggleAccordionGroup(${gId}, event)" class="text-[10px] text-teal-700 hover:underline font-bold ml-1">[접기 ▴]</button>`;
@@ -8063,7 +8253,7 @@
               return;
             }
           }
-          html += `<p data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${b.indentPaddingPx}px">${parseInline(b.rawContent)}</p>${b.imgSlotsHtml}`;
+          html += `<p data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${b.indentPaddingPx}px">${parseInline(b.rawContent, 1, 0)}</p>${b.imgSlotsHtml}`;
           return;
         }
 
@@ -8071,32 +8261,41 @@
           const nonSpacerChildren = b.children.filter(c => !c.isSpacer);
           const subCount = nonSpacerChildren.length;
 
-          // 3순위: 전문 필사 모드일 때
+          // 그룹 내 하위 들여쓰기 단계(예: [2, 4] 또는 [1, 2])를 논리적 2차·3차·4차 계층 번호로 정규화
+          const uniqueChildIndents = Array.from(new Set(nonSpacerChildren.map(c => c.indentLevel))).sort((a, z) => a - z);
+          const getChildLogicalTier = (indentVal) => {
+            const idx = uniqueChildIndents.indexOf(indentVal);
+            return idx >= 0 ? (idx + 2) : 2;
+          };
+
+          // [3순위] 전문 필사 모드: 반드시 1차 상위 글머리 등록 후 -> 곧바로 하위 계층(2차·3차...) 순서대로 등록!
           if (isFullTranscribe) {
-            const pInner = registerFullLineTranscribeSlot(b.rawContent);
+            const pInner = registerFullLineTranscribeSlot(b.rawContent, 1, 0);
+            const childrenHtml = b.children.map(ch => renderChildItemHtml(ch, ch.isSpacer ? 2 : getChildLogicalTier(ch.indentLevel))).join("");
             html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">`;
             html += `<div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.indentPaddingPx}px">
               ${b.prefixHtml}
               <div class="flex-1 ${b.textClass}">${pInner}</div>
             </div>${b.imgSlotsHtml}`;
-            html += b.children.map(c => c.html).join("");
+            html += childrenHtml;
             html += `</div>`;
             return;
           }
 
-          // 2순위: 아코디언 백지 회상 모드 (하위 글머리가 있는 그룹)
+          // [2순위] 아코디언 백지 회상 모드 (하위 글머리가 있는 그룹)
           if (isAccordionRecallActive && subCount > 0) {
             const gId = currentSlideAccordionGroups.length;
             currentSlideAccordionGroups.push({ id: gId, childCount: subCount, isFlat: false });
             const isExp = accordionExpandedSet.has(gId);
-            const pInner = parseInline(b.rawContent);
+            // 1차 글머리 먼저 parseInline -> 그 다음 하위 글머리 순서로 parseInline!
+            const pInner = parseInline(b.rawContent, 1, 0);
+            const rawChildrenJoined = b.children.map(ch => renderChildItemHtml(ch, ch.isSpacer ? 2 : getChildLogicalTier(ch.indentLevel))).join("");
 
             const badgeHtml = isExp
               ? `<span class="accordion-recall-badge expanded"><i class="fa-solid fa-check text-[8px]"></i><span>${subCount}줄 확인</span><i class="fa-solid fa-chevron-up text-[8px]"></i></span>`
               : `<span class="accordion-recall-badge folded"><i class="fa-regular fa-lightbulb text-[9px]"></i><span>하위 ${subCount}줄 회상</span><i class="fa-solid fa-chevron-down text-[8px]"></i></span>`;
 
             let childrenBlockHtml = "";
-            const rawChildrenJoined = b.children.map(c => c.html).join("");
             if (accordionMaskStyle === "blur") {
               childrenBlockHtml = `<div class="accordion-recall-children ${isExp ? "" : "accordion-blur-masked"}" ${isExp ? "" : `onclick="onAccordionBlurClick(event, ${gId})" title="클릭하여 하위 내용 선명하게 보기"`}>${rawChildrenJoined}</div>`;
             } else {
@@ -8119,15 +8318,15 @@
             return;
           }
 
-          // 2순위: 아코디언 백지 회상 모드 (단일 계층 슬라이드 폴백 - 문장 후반부 회상)
+          // [2순위] 아코디언 백지 회상 모드 (단일 계층 슬라이드 폴백)
           if (isAccordionRecallActive && currentSlideAccordionIsFlatFallback) {
             const splitObj = splitFlatLineForRecall(b.rawContent);
             if (splitObj) {
               const gId = currentSlideAccordionGroups.length;
               currentSlideAccordionGroups.push({ id: gId, childCount: 1, isFlat: true });
               const isExp = accordionExpandedSet.has(gId);
-              const cueHtml = parseInline(splitObj.cue);
-              const restHtml = parseInline(splitObj.rest);
+              const cueHtml = parseInline(splitObj.cue, 1, 0);
+              const restHtml = parseInline(splitObj.rest, 1, 0);
               let answerPartHtml = "";
               if (isExp) {
                 answerPartHtml = ` <span class="text-teal-950 bg-teal-50/80 px-1.5 py-0.5 rounded border border-teal-200">${restHtml}</span> <button type="button" onclick="toggleAccordionGroup(${gId}, event)" class="text-[10px] text-teal-700 hover:underline font-bold ml-1">[접기 ▴]</button>`;
@@ -8146,18 +8345,20 @@
             }
           }
 
-          // 기본 렌더링 (일반 / 클로즈 빈칸 / 핵심어 필사)
-          const pInner = parseInline(b.rawContent);
+          // 기본 렌더링 (일반 / 클로즈 빈칸 / 핵심어만 필사): 1차 상위 먼저 -> 하위 계층 순서대로!
+          const pInner = parseInline(b.rawContent, 1, 0);
+          const childrenHtml = b.children.map(ch => renderChildItemHtml(ch, ch.isSpacer ? 2 : getChildLogicalTier(ch.indentLevel))).join("");
           html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">
             <div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.indentPaddingPx}px">
               ${b.prefixHtml}
               <p class="flex-1 leading-[1.8] ${b.textClass}">${pInner}</p>
             </div>${b.imgSlotsHtml}
-            ${b.children.map(c => c.html).join("")}
+            ${childrenHtml}
           </div>`;
         }
       });
 
+      finalizeTranscribeTargetHierarchyMeta();
       return html;
     }
 
@@ -8172,6 +8373,7 @@
     }
 
     function prepareStudyModesBeforeSlideRender(node, slideIdx) {
+      clearTranscribeAutoSlideTimer();
       const nextKey = getCurrentStudySlideUniqueKey(node, slideIdx);
       if (nextKey !== lastStudySlideKey) {
         clozeItemStates = {};
@@ -8191,6 +8393,7 @@
     }
 
     function resetAllStudyModesOnBookReset() {
+      clearTranscribeAutoSlideTimer();
       isClozeModeActive = false;
       isAccordionRecallActive = false;
       isTranscriptionActive = false;
@@ -8203,6 +8406,7 @@
     }
 
     function disableAllStudyModesCleanly(shouldReRender = false) {
+      clearTranscribeAutoSlideTimer();
       isClozeModeActive = false;
       isAccordionRecallActive = false;
       isTranscriptionActive = false;
@@ -8278,6 +8482,22 @@
           txtTr.textContent = "필사";
         }
       }
+    }
+
+    function getActiveTranscribeHierarchyLabel() {
+      const cur = currentSlideTranscribeTargets[activeTranscribeIdx];
+      if (!cur) return "";
+      if (cur.tier <= 1) return "1차";
+      return `↳ ${cur.tier}차 하위`;
+    }
+
+    function isSlideAllTranscribeCompleted() {
+      const totalT = currentSlideTranscribeTargets.length;
+      if (totalT === 0) return false;
+      for (let i = 0; i < totalT; i++) {
+        if (!transcribeProgressMap[i] || !transcribeProgressMap[i].completed) return false;
+      }
+      return true;
     }
 
     function renderStudyModeBanner() {
@@ -8371,7 +8591,7 @@
         `);
       }
 
-      // 3순위: 고스트 오버레이 타이핑 필사 배너
+      // 3순위: 고스트 오버레이 타이핑 필사 배너 (하위 계층 직행 + 자동 줄넘김)
       if (isTranscriptionActive) {
         const totalT = currentSlideTranscribeTargets.length;
         let doneT = 0;
@@ -8381,6 +8601,7 @@
         const isSlideAllDone = totalT > 0 && doneT >= totalT;
         const wasPreviouslyDone = isCurrentSlideMarkedTranscribed();
         const metrics = getLiveTranscriptionMetrics();
+        const tierLabel = isSlideAllDone ? "완료" : getActiveTranscribeHierarchyLabel();
 
         sectionsHtml.push(`
           <div class="flex flex-wrap items-center justify-between gap-1.5 bg-amber-50/80 border border-amber-200/90 rounded-lg px-2 py-1">
@@ -8394,19 +8615,25 @@
                 <button type="button" onclick="setTranscriptionScope('keyword')" class="px-1.5 py-0.5 transition ${transcriptionScope === "keyword" ? "bg-amber-600 text-white" : "bg-white text-stone-600 hover:bg-amber-50"}">핵심어만</button>
               </div>
               <div class="inline-flex rounded-md border border-amber-300 overflow-hidden text-[10px] font-bold">
-                <button type="button" onclick="setTranscriptionGhostStyle('full')" class="px-1.5 py-0.5 transition ${transcriptionGhostStyle === "full" ? "bg-stone-700 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}" title="연한 회색 원문 밑그림 위에 따라 타이핑">원문 밑그림</button>
-                <button type="button" onclick="setTranscriptionGhostStyle('choseong')" class="px-1.5 py-0.5 transition ${transcriptionGhostStyle === "choseong" ? "bg-stone-700 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}" title="초성 밑그림만 보고 암기해서 타이핑">초성 밑그림</button>
+                <button type="button" onclick="setTranscriptionGhostStyle('full')" class="px-1.5 py-0.5 transition ${transcriptionGhostStyle === "full" ? "bg-stone-700 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}" title="연한 회색 원문 밑그림 위에 따라 타이핑">원문</button>
+                <button type="button" onclick="setTranscriptionGhostStyle('choseong')" class="px-1.5 py-0.5 transition ${transcriptionGhostStyle === "choseong" ? "bg-stone-700 text-white" : "bg-white text-stone-600 hover:bg-stone-100"}" title="초성 밑그림만 보고 암기해서 타이핑">초성</button>
               </div>
+              <button type="button" onclick="toggleTranscriptionAutoLineEnd()" class="px-1.5 py-0.5 rounded border text-[10px] font-bold transition ${transcriptionAutoAdvanceLineEnd ? "bg-amber-100 text-amber-900 border-amber-400" : "bg-white text-stone-500 border-stone-300"}" title="앞부분 오타가 있어도 줄 끝 글자 완성 시 자동으로 다음 줄(하위 계층 포함)로 이동">
+                줄끝자동 ${transcriptionAutoAdvanceLineEnd ? "ON" : "OFF"}
+              </button>
+              <button type="button" onclick="toggleTranscriptionAutoNextSlide()" class="px-1.5 py-0.5 rounded border text-[10px] font-bold transition ${transcriptionAutoNextSlide ? "bg-emerald-100 text-emerald-900 border-emerald-400" : "bg-white text-stone-500 border-stone-300"}" title="현재 슬라이드 마지막 줄 필사 완료 시 다음 슬라이드로 자동 이동">
+                슬라이드연속 ${transcriptionAutoNextSlide ? "ON" : "OFF"}
+              </button>
               ${wasPreviouslyDone ? `<span class="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold"><i class="fa-solid fa-check text-[8px] mr-0.5"></i>필사됨</span>` : ""}
             </div>
 
             <div class="flex items-center gap-1.5 flex-wrap">
               <span id="transcribeLiveStatsText" class="text-[10px] font-mono font-bold text-amber-950 bg-white px-2 py-0.5 rounded border border-amber-200">
-                진행 ${doneT}/${totalT} · 정확도 ${metrics.accuracy}% · ${metrics.cpm}타/분
+                진행 ${doneT}/${totalT}${tierLabel ? ` (${tierLabel})` : ""} · 정확도 ${metrics.accuracy}% · ${metrics.cpm}타/분
               </span>
               ${isSlideAllDone
-                ? `<button type="button" onclick="navigateSlide(1)" class="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition">다음 슬라이드 →</button>`
-                : `<button type="button" onclick="skipCurrentTranscriptionTarget()" class="px-1.5 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition" title="현재 항목 건너뛰기 (Tab)">건너뛰기 ⏭</button>`
+                ? `<button type="button" onclick="navigateSlide(1)" class="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition" title="Enter 키를 눌러도 다음 슬라이드로 이동합니다">다음 슬라이드 ↵</button>`
+                : `<button type="button" onclick="skipCurrentTranscriptionTarget()" class="px-1.5 py-0.5 rounded-md bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold transition" title="현재 줄 건너뛰고 다음 줄/하위 계층으로 이동 (Enter 또는 Tab)">다음 줄 ↵</button>`
               }
               <button type="button" onclick="restartCurrentSlideTranscription()" class="px-1.5 py-0.5 rounded-md bg-white hover:bg-stone-100 text-stone-600 border border-stone-300 text-[10px] font-bold transition" title="현재 슬라이드 처음부터 다시 필사">
                 초기화
@@ -8629,7 +8856,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // [3순위] 고스트(Ghost) 오버레이 타이핑 필사 엔진 (Dual-Textarea Ping-Pong)
+    // [3순위] 고스트(Ghost) 오버레이 타이핑 필사 엔진 (1차→하위계층 직행 & 줄넘김 강화)
     // -------------------------------------------------------------------------
     function getSlideTranscribedStorageKey() {
       if (!selectedGenre || !currentBookData.title) return "";
@@ -8664,6 +8891,7 @@
     }
 
     function resetTranscriptionSlideProgress(shouldReRender = false) {
+      clearTranscribeAutoSlideTimer();
       transcribeProgressMap = {};
       activeTranscribeIdx = 0;
       activeGhostInputSlot = "A";
@@ -8697,6 +8925,7 @@
     }
 
     function stopTranscriptionMode(shouldReRender = true) {
+      clearTranscribeAutoSlideTimer();
       isTranscriptionActive = false;
       resetTranscriptionSlideProgress(false);
       updateStudyToolbarUI();
@@ -8720,6 +8949,27 @@
       focusActiveGhostInput(false);
     }
 
+    function toggleTranscriptionAutoLineEnd() {
+      transcriptionAutoAdvanceLineEnd = !transcriptionAutoAdvanceLineEnd;
+      try {
+        localStorage.setItem("BOOK_TRANSCRIBE_AUTO_LINE_END", String(transcriptionAutoAdvanceLineEnd));
+      } catch (e) {}
+      renderAllGhostTargetSpans();
+      renderStudyModeBanner();
+      focusActiveGhostInput(false);
+    }
+
+    function toggleTranscriptionAutoNextSlide() {
+      transcriptionAutoNextSlide = !transcriptionAutoNextSlide;
+      try {
+        localStorage.setItem("BOOK_TRANSCRIBE_AUTO_NEXT_SLIDE", String(transcriptionAutoNextSlide));
+      } catch (e) {}
+      renderStudyModeBanner();
+      if (!isSlideAllTranscribeCompleted()) {
+        focusActiveGhostInput(false);
+      }
+    }
+
     function restartCurrentSlideTranscription() {
       resetTranscriptionSlideProgress(true);
     }
@@ -8727,16 +8977,30 @@
     function isCharEquivalentForTyping(typedCh, targetCh) {
       if (typedCh === targetCh) return true;
       if (!typedCh || !targetCh) return false;
-      if (/[\s\u00A0]/.test(typedCh) && /[\s\u00A0]/.test(targetCh)) return true;
-      if ((typedCh === '"' || typedCh === "“" || typedCh === "”") && (targetCh === '"' || targetCh === "“" || targetCh === "”")) return true;
-      if ((typedCh === "'" || typedCh === "‘" || typedCh === "’" || typedCh === "`") && (targetCh === "'" || targetCh === "‘" || targetCh === "’")) return true;
-      if ((typedCh === "-" || typedCh === "–" || typedCh === "—" || typedCh === "―") && (targetCh === "-" || targetCh === "–" || targetCh === "—" || targetCh === "―")) return true;
-      if ((typedCh === "." || typedCh === " " || typedCh === "/" || typedCh === "·") && (targetCh === "·" || targetCh === "∙" || targetCh === "•")) return true;
-      if (typedCh === "~" && (targetCh === "~" || targetCh === "∼")) return true;
+      if (/[\s\u00A0\u3000]/.test(typedCh) && /[\s\u00A0\u3000]/.test(targetCh)) return true;
+
+      const singleQuoteGroup = "'‘’‚‛`「」〈〉";
+      const doubleQuoteGroup = '"“”„‟『』《》≪≫';
+      if (singleQuoteGroup.includes(typedCh) && singleQuoteGroup.includes(targetCh)) return true;
+      if (doubleQuoteGroup.includes(typedCh) && doubleQuoteGroup.includes(targetCh)) return true;
+      if ((typedCh === "[" && "[「『【〔".includes(targetCh)) || (typedCh === "]" && "]」』】〕".includes(targetCh))) return true;
+      if ((typedCh === "<" && "<〈《≪".includes(targetCh)) || (typedCh === ">" && ">〉》≫".includes(targetCh))) return true;
+
+      const dashGroup = "-–—―−";
+      if (dashGroup.includes(typedCh) && dashGroup.includes(targetCh)) return true;
+
+      const tildeGroup = "~∼〜";
+      if (tildeGroup.includes(typedCh) && tildeGroup.includes(targetCh)) return true;
+
+      if (("." === typedCh || " " === typedCh || "/" === typedCh || "·" === typedCh) && "·∙•ㆍ".includes(targetCh)) return true;
+      if (typedCh === ":" && (targetCh === ":" || targetCh === "：")) return true;
+      if (typedCh === ";" && (targetCh === ";" || targetCh === "；")) return true;
+      if (typedCh === "?" && (targetCh === "?" || targetCh === "？")) return true;
+      if (typedCh === "!" && (targetCh === "!" || targetCh === "！")) return true;
       return false;
     }
 
-    // 한글 조합 중(예: '한' 입력 중 'ㅎ'->'하', 또는 '하나' 입력 중 '한', 천지인 'ㆍ'/'ᆢ') 오타 깜빡임 방지 판별
+    // 한글 조합 중(예: '한' 입력 중 'ㅎ'->'하', '하나' 입력 중 '한', 천지인 'ㆍ'/'ᆢ') 오타 깜빡임 방지 판별
     function isHangulComposingPrefix(typedCh, targetCh, nextTargetCh = "") {
       if (!typedCh || !targetCh) return false;
       if (typedCh === "ㆍ" || typedCh === "ᆢ" || typedCh === "\u119E" || typedCh === "\u11A2") return true;
@@ -8745,7 +9009,6 @@
       const targetJamo = decomposeCharToAtomicJamo(targetCh);
       if (typedJamo.length === 0 || targetJamo.length === 0) return false;
 
-      // 1) 현재 글자의 자모 접두어인 경우 ('ㅎ' -> '하' -> '한' -> '삶')
       if (typedJamo.length < targetJamo.length) {
         let isPrefix = true;
         for (let i = 0; i < typedJamo.length; i++) {
@@ -8757,7 +9020,6 @@
         if (isPrefix) return true;
       }
 
-      // 2) 연음/다음 글자 초성이 현재 글자 받침에 임시 결합된 상태 ('하'+'나' 타이핑 중 '한', '달'+'가' 타이핑 중 '닭')
       if (nextTargetCh) {
         const nextJamo = decomposeCharToAtomicJamo(nextTargetCh);
         if (nextJamo.length > 0 && typedJamo.length === targetJamo.length + 1) {
@@ -8774,9 +9036,8 @@
         }
       }
 
-      // 3) 천지인 자판 모음 조합 중(초성이 일치하고 현재 IME 조합 중일 때)
       if (isGhostIMEComposing && typedJamo[0] === targetJamo[0] && /[ㄱ-ㅎ]/.test(typedJamo[0])) {
-        if (typedCh.includes && (typedJamo.includes("ㅡ") || typedJamo.includes("ㅣ") || typedJamo.length <= 2)) {
+        if (typedJamo.includes("ㅡ") || typedJamo.includes("ㅣ") || typedJamo.length <= 2) {
           return true;
         }
       }
@@ -8792,6 +9053,34 @@
         if (!isCharEquivalentForTyping(a[i], b[i])) return false;
       }
       return true;
+    }
+
+    // 앞부분에 오타가 있더라도 줄 끝 글자까지 입력이 완성되었는지 판별 (한글 마지막 음절 조합 중 조기 절단 방지)
+    function shouldAutoAdvanceAtLineEnd(typedStr, targetStr) {
+      const a = Array.from(typedStr || "");
+      const b = Array.from(targetStr || "");
+      const N = b.length;
+      if (N === 0 || a.length < N) return { shouldAdvance: false, normalizedTyped: typedStr };
+
+      // 1) 목표 글자 수보다 1자 이상 더 입력된 경우(예: 마지막 글자 입력 후 스페이스바 또는 다음 글자 입력) -> 즉시 줄 완료!
+      if (a.length > N) {
+        return {
+          shouldAdvance: true,
+          normalizedTyped: a.slice(0, N).join("")
+        };
+      }
+
+      // 2) a.length === N 이고, 마지막 글자가 원문 마지막 글자와 정확히 일치하면 조합이 끝난 것이므로 즉시 다음 줄로 이동!
+      const lastTyped = a[N - 1];
+      const lastTarget = b[N - 1];
+      if (isCharEquivalentForTyping(lastTyped, lastTarget)) {
+        return {
+          shouldAdvance: true,
+          normalizedTyped: typedStr
+        };
+      }
+
+      return { shouldAdvance: false, normalizedTyped: typedStr };
     }
 
     function getLiveTranscriptionMetrics() {
@@ -8821,7 +9110,6 @@
       if (transcribeStats.startTime > 0 && totalCorrect > 0) {
         const endTs = transcribeStats.finishedAt > 0 ? transcribeStats.finishedAt : performance.now();
         const elapsedMin = Math.max(0.03, (endTs - transcribeStats.startTime) / 60000);
-        // 한글 평균 자모 타수 환산 (글자당 약 2.4타 기준이 아닌 직관적인 분당 글자·타수 환산: 한글 1음절 평균 2.5타, 공백/영문 1타)
         let strokeUnits = 0;
         for (let i = 0; i < currentSlideTranscribeTargets.length; i++) {
           const p = transcribeProgressMap[i];
@@ -8845,7 +9133,8 @@
         if (transcribeProgressMap[i] && transcribeProgressMap[i].completed) doneT++;
       }
       const m = getLiveTranscriptionMetrics();
-      el.textContent = `진행 ${doneT}/${totalT} · 정확도 ${m.accuracy}% · ${m.cpm}타/분`;
+      const tierLabel = (doneT >= totalT && totalT > 0) ? "완료" : getActiveTranscribeHierarchyLabel();
+      el.textContent = `진행 ${doneT}/${totalT}${tierLabel ? ` (${tierLabel})` : ""} · 정확도 ${m.accuracy}% · ${m.cpm}타/분`;
     }
 
     function renderSingleGhostTargetSpans(tId) {
@@ -8868,6 +9157,8 @@
       let spansHtml = "";
       if (isDone) {
         spansHtml = `<i class="fa-solid fa-check text-emerald-600 text-[0.82em] mr-1"></i>`;
+      } else if (isActive && !target.isInline && target.tier > 1) {
+        spansHtml = `<span class="ghost-tier-pill">↳ ${target.tier}차 하위</span>`;
       }
 
       for (let i = 0; i < targetChars.length; i++) {
@@ -8894,6 +9185,9 @@
 
       if (isActive && typedChars.length >= targetChars.length) {
         spansHtml += `<span class="ghost-caret-end"></span>`;
+        spansHtml += `<span class="ghost-next-hint">Enter/Space ↵ 다음 줄</span>`;
+      } else if (isActive && !target.isInline && target.nextIsChildHierarchy) {
+        spansHtml += `<span class="ghost-next-hint" title="이 줄 완료 즉시 바로 아래 하위 계층으로 이동합니다">↳ 하위 이어짐</span>`;
       }
 
       renderEl.innerHTML = spansHtml;
@@ -8964,12 +9258,48 @@
         if (container) {
           const cRect = container.getBoundingClientRect();
           const bRect = boxEl.getBoundingClientRect();
-          if (bRect.top < cRect.top + 20 || bRect.bottom > cRect.bottom - 36) {
-            const targetTop = (bRect.top - cRect.top) + container.scrollTop - Math.round(container.clientHeight * 0.32);
+          if (bRect.top < cRect.top + 18 || bRect.bottom > cRect.bottom - 42) {
+            const targetTop = (bRect.top - cRect.top) + container.scrollTop - Math.round(container.clientHeight * 0.30);
             container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
           }
         }
       }
+    }
+
+    // Enter 키 또는 모바일 가상 키보드 줄바꿈 입력 시 현재 줄 완료 후 즉시 다음 줄(하위 계층 포함)로 이동
+    function triggerEnterAdvanceOnCurrentTarget(inputEl) {
+      if (!isTranscriptionActive || currentSlideTranscribeTargets.length === 0) return;
+
+      if (isSlideAllTranscribeCompleted()) {
+        navigateSlide(1);
+        return;
+      }
+
+      const tIdx = activeTranscribeIdx;
+      const curTarget = currentSlideTranscribeTargets[tIdx];
+      if (!curTarget) return;
+
+      const rawVal = inputEl ? inputEl.value : ((transcribeProgressMap[tIdx] && transcribeProgressMap[tIdx].typed) || "");
+      const typedVal = String(rawVal || "").replace(/[\r\n]+/g, "");
+
+      // 아무 글자도 입력하지 않은 상태에서 Enter를 누르면 다음 줄(하위 계층 포함)로 이동
+      if (typedVal.trim().length === 0) {
+        skipCurrentTranscriptionTarget();
+        return;
+      }
+
+      // 끝 문장부호(., !, ?, ~, 따옴표 등)만 생략하고 Enter를 누른 경우 정타로 보정
+      const typedArr = Array.from(typedVal);
+      const targetArr = Array.from(curTarget.text);
+      let effectiveTyped = typedVal;
+      if (typedArr.length < targetArr.length) {
+        const tailStr = targetArr.slice(typedArr.length).join("");
+        if (/^[.,!?;:~'"”’)\]\s]+$/.test(tailStr)) {
+          effectiveTyped = typedVal + tailStr;
+        }
+      }
+
+      completeTranscriptionTargetAndAdvance(tIdx, effectiveTyped);
     }
 
     function bindSingleGhostInputEvents(inputEl, slotName) {
@@ -8986,6 +9316,15 @@
         handleGhostInputValueChange(slotName);
       });
 
+      // 모바일 안드로이드/iOS 가상 키보드 및 데스크톱 줄바꿈(insertLineBreak) 즉시 감지
+      inputEl.addEventListener("beforeinput", (e) => {
+        if (activeGhostInputSlot !== slotName || !isTranscriptionActive) return;
+        if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") {
+          e.preventDefault();
+          triggerEnterAdvanceOnCurrentTarget(inputEl);
+        }
+      });
+
       inputEl.addEventListener("input", () => {
         if (activeGhostInputSlot !== slotName) return;
         handleGhostInputValueChange(slotName);
@@ -8994,19 +9333,23 @@
       inputEl.addEventListener("keydown", (e) => {
         if (activeGhostInputSlot !== slotName || !isTranscriptionActive) return;
 
-        if (e.key === "Enter") {
+        const isEnterPhysical = (e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter");
+        if (isEnterPhysical) {
           e.preventDefault();
-          const curTarget = currentSlideTranscribeTargets[activeTranscribeIdx];
-          const typedVal = (inputEl.value || "").replace(/[\r\n]/g, "");
-          if (!curTarget) return;
-
           if (e.shiftKey) {
             skipCurrentTranscriptionTarget();
             return;
           }
-          // 목표 글자 수 이상 입력했거나 일치하면 다음 줄로 확정 진행
-          if (isFullTargetMatched(typedVal, curTarget.text) || Array.from(typedVal).length >= Array.from(curTarget.text).length) {
-            completeTranscriptionTargetAndAdvance(activeTranscribeIdx, typedVal);
+          // 한글 IME 조합 중(keyCode 229, e.isComposing)에 Enter를 눌렀을 때도 첫 1회 입력만으로 조합 확정 후 즉시 다음 줄 이동!
+          if (e.isComposing || e.keyCode === 229) {
+            const idxBefore = activeTranscribeIdx;
+            setTimeout(() => {
+              if (isTranscriptionActive && activeTranscribeIdx === idxBefore) {
+                triggerEnterAdvanceOnCurrentTarget(getActiveGhostInputElement());
+              }
+            }, 0);
+          } else {
+            triggerEnterAdvanceOnCurrentTarget(inputEl);
           }
           return;
         }
@@ -9030,7 +9373,8 @@
       if (!inputEl || !target) return;
 
       let val = inputEl.value || "";
-      if (/[\r\n]/.test(val)) {
+      const hadNewline = /[\r\n]/.test(val);
+      if (hadNewline) {
         val = val.replace(/[\r\n]+/g, "");
         inputEl.value = val;
       }
@@ -9044,13 +9388,37 @@
       }
       transcribeProgressMap[activeTranscribeIdx].typed = val;
 
-      renderSingleGhostTargetSpans(activeTranscribeIdx);
-      updateLiveTranscriptionStatsBadgeOnly();
+      // 줄바꿈(\n)이 들어온 경우 즉시 다음 줄(하위 계층 포함)로 전환
+      if (hadNewline) {
+        triggerEnterAdvanceOnCurrentTarget(inputEl);
+        return;
+      }
 
-      // 전체 글자가 정확히 일치하면 Dual-Textarea Ping-Pong으로 한글 IME 잔상 없이 즉시 다음 슬롯으로 이동
+      // 1) 전체 글자가 일치하면 즉시 다음 줄(하위 계층이 있으면 곧바로 하위 계층!)로 전환
       if (isFullTargetMatched(val, target.text)) {
         completeTranscriptionTargetAndAdvance(activeTranscribeIdx, val);
+        return;
       }
+
+      // 2) 앞부분 오타가 있더라도 줄 끝 글자까지 완성했거나 줄 끝에서 Space를 친 경우 막힘없이 다음 줄로 전환
+      if (transcriptionAutoAdvanceLineEnd) {
+        const endCheck = shouldAutoAdvanceAtLineEnd(val, target.text);
+        if (endCheck.shouldAdvance) {
+          completeTranscriptionTargetAndAdvance(activeTranscribeIdx, endCheck.normalizedTyped);
+          return;
+        }
+      } else {
+        // 줄끝 자동이 OFF일 때도 마지막 글자 이후 Space를 한 번 더 누르면 다음 줄로 넘어가도록 지원
+        const a = Array.from(val);
+        const b = Array.from(target.text);
+        if (a.length > b.length && /\s/.test(a[a.length - 1])) {
+          completeTranscriptionTargetAndAdvance(activeTranscribeIdx, a.slice(0, b.length).join(""));
+          return;
+        }
+      }
+
+      renderSingleGhostTargetSpans(activeTranscribeIdx);
+      updateLiveTranscriptionStatsBadgeOnly();
     }
 
     function completeTranscriptionTargetAndAdvance(tIdx, finalTypedStr) {
@@ -9072,7 +9440,11 @@
       };
       isGhostIMEComposing = false;
 
+      // 이전 입력창의 IME 조합 컨텍스트를 먼저 명시적으로 종료·초기화(blur -> clear)하여 다음 줄 첫 글자 간섭 원천 차단
+      const prevInput = getActiveGhostInputElement();
       const prevIdx = tIdx;
+
+      // AST 순회 순서상 tIdx + 1이 바로 아래 하위 계층(2차·3차...) 또는 다음 줄이므로 곧바로 연결됨!
       let nextIdx = -1;
       for (let i = tIdx + 1; i < currentSlideTranscribeTargets.length; i++) {
         if (!transcribeProgressMap[i] || !transcribeProgressMap[i].completed) {
@@ -9091,8 +9463,11 @@
 
       if (nextIdx !== -1) {
         activeTranscribeIdx = nextIdx;
-        // Ping-Pong: 다른 textarea 슬롯으로 즉시 포커스 전환하여 이전 줄 받침 결합('라'+'ㄱ'->'락') 원천 차단
         activeGhostInputSlot = (activeGhostInputSlot === "A") ? "B" : "A";
+        if (prevInput) {
+          try { prevInput.blur(); } catch (e) {}
+          prevInput.value = "";
+        }
         const nextInput = getActiveGhostInputElement();
         if (nextInput) {
           nextInput.value = (transcribeProgressMap[nextIdx] && transcribeProgressMap[nextIdx].typed) || "";
@@ -9104,17 +9479,31 @@
       } else {
         // 현재 슬라이드 전체 필사 완료
         transcribeStats.finishedAt = performance.now();
+        if (prevInput) {
+          prevInput.classList.remove("ghost-input-live");
+          try { prevInput.blur(); } catch (e) {}
+          prevInput.value = "";
+        }
         renderSingleGhostTargetSpans(prevIdx);
         markCurrentSlideTranscribed();
-        const activeInput = getActiveGhostInputElement();
-        if (activeInput) {
-          activeInput.classList.remove("ghost-input-live");
-          try { activeInput.blur(); } catch (e) {}
-        }
         renderStudyModeBanner();
         const m = getLiveTranscriptionMetrics();
-        if (typeof showPlanToast === "function") {
-          showPlanToast(`슬라이드 필사 완료! (정확도 ${m.accuracy}% · ${m.cpm}타/분)`);
+
+        if (transcriptionAutoNextSlide) {
+          if (typeof showPlanToast === "function") {
+            showPlanToast(`슬라이드 필사 완료! (정확도 ${m.accuracy}%) · 다음 슬라이드로 이동합니다`);
+          }
+          clearTranscribeAutoSlideTimer();
+          transcribeAutoSlideTimer = setTimeout(() => {
+            transcribeAutoSlideTimer = null;
+            if (isTranscriptionActive) {
+              navigateSlide(1);
+            }
+          }, 380);
+        } else {
+          if (typeof showPlanToast === "function") {
+            showPlanToast(`슬라이드 필사 완료! (정확도 ${m.accuracy}% · ${m.cpm}타/분) — Enter로 다음 슬라이드 이동`);
+          }
         }
       }
     }
@@ -9125,17 +9514,24 @@
       const target = currentSlideTranscribeTargets[tIdx];
       if (!target) return;
 
-      // 이미 완료된 줄을 다시 클릭하면 재필사 가능하도록 열기
+      clearTranscribeAutoSlideTimer();
+
       if (transcribeProgressMap[tIdx] && transcribeProgressMap[tIdx].completed) {
         transcribeStats.completedCharsCount = Math.max(0, transcribeStats.completedCharsCount - Array.from(target.text).length);
         transcribeStats.finishedAt = 0;
         transcribeProgressMap[tIdx] = { typed: "", completed: false };
       }
 
+      const prevInput = getActiveGhostInputElement();
       const oldIdx = activeTranscribeIdx;
       activeTranscribeIdx = tIdx;
       activeGhostInputSlot = (activeGhostInputSlot === "A") ? "B" : "A";
       isGhostIMEComposing = false;
+
+      if (prevInput) {
+        try { prevInput.blur(); } catch (err) {}
+        prevInput.value = "";
+      }
 
       const nextInput = getActiveGhostInputElement();
       if (nextInput) {
@@ -9169,6 +9565,21 @@
       bindSingleGhostInputEvents(inputA, "A");
       bindSingleGhostInputEvents(inputB, "B");
 
+      // 슬라이드 빈 영역 클릭 시에도 현재 필사 줄 입력 포커스 자동 복구
+      const wrapper = document.getElementById("slideBodyWrapper");
+      if (wrapper && !wrapper._ghostBgClickBound) {
+        wrapper._ghostBgClickBound = true;
+        wrapper.addEventListener("click", (ev) => {
+          if (!isTranscriptionActive || isInlineEditing) return;
+          if (ev.target.closest("button, a, input, textarea, select, .ghost-target-box")) return;
+          const sel = window.getSelection && window.getSelection();
+          if (sel && sel.toString().trim().length > 0) return;
+          if (!isSlideAllTranscribeCompleted()) {
+            focusActiveGhostInput(false);
+          }
+        });
+      }
+
       if (currentSlideTranscribeTargets.length === 0) {
         renderStudyModeBanner();
         return;
@@ -9184,8 +9595,10 @@
 
       renderAllGhostTargetSpans();
       renderStudyModeBanner();
+      // 동기 포커스 우선 시도(모바일 가상 키보드 유지) + 레이아웃 확정 후 위치 재보정
+      focusActiveGhostInput(false);
       requestAnimationFrame(() => {
-        focusActiveGhostInput(false);
+        positionActiveGhostInputOverBox();
       });
     }
 
@@ -9505,6 +9918,28 @@
           e.preventDefault();
           openNextAccordionGroup();
           return;
+        }
+      }
+
+      if (isTranscriptionActive && !isInlineEditing) {
+        const anyModalOpen = ["bookSearchModal", "addDataModal", "apiSettingModal", "userLoginModal", "readingPlanModal"]
+          .some(mId => {
+            const mEl = document.getElementById(mId);
+            return mEl && !mEl.classList.contains("hidden");
+          });
+        if (!anyModalOpen) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (isSlideAllTranscribeCompleted()) {
+              navigateSlide(1);
+            } else {
+              focusActiveGhostInput(true);
+            }
+            return;
+          }
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+            focusActiveGhostInput(true);
+          }
         }
       }
 
@@ -10103,7 +10538,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v14";
+    const APP_VERSION = "v15";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
@@ -11331,8 +11766,19 @@
       if (inkResizeTimer) clearTimeout(inkResizeTimer);
       inkResizeTimer = setTimeout(() => {
         resizeAndRedrawSlideInkCanvas();
+        if (isTranscriptionActive && !isSlideAllTranscribeCompleted()) {
+          positionActiveGhostInputOverBox();
+        }
       }, 150);
     });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", () => {
+        if (isTranscriptionActive && !isSlideAllTranscribeCompleted()) {
+          requestAnimationFrame(() => focusActiveGhostInput(true));
+        }
+      });
+    }
 
     window.addEventListener("DOMContentLoaded", () => {
       initGenreDropdown();
