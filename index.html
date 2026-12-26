@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v15)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v16)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -411,11 +411,16 @@
       background-color: #a7f3d0;
     }
 
-    /* [2순위] 1차 글머리 아코디언 백지 회상 스타일 */
+    /* [2순위] 다단계 글머리 아코디언 백지 회상 스타일 (1단계 → 2단계 → 3단계 순차 펼침) */
     .accordion-recall-group {
       border-radius: 10px;
       transition: background-color 0.15s ease;
       margin-bottom: 4px;
+    }
+    .accordion-recall-subnode {
+      border-radius: 8px;
+      transition: background-color 0.15s ease;
+      margin-bottom: 2px;
     }
     .accordion-primary-trigger {
       cursor: pointer;
@@ -424,6 +429,12 @@
     }
     .accordion-primary-trigger:hover {
       background-color: rgba(13, 148, 136, 0.07);
+    }
+    .accordion-primary-trigger.stage-trigger-2:hover {
+      background-color: rgba(3, 105, 161, 0.07);
+    }
+    .accordion-primary-trigger.stage-trigger-3:hover {
+      background-color: rgba(180, 83, 9, 0.07);
     }
     .accordion-recall-badge {
       display: inline-flex;
@@ -442,6 +453,16 @@
       background-color: #f0fdfa;
       color: #0f766e;
       border: 1px solid #99f6e4;
+    }
+    .accordion-recall-badge.folded.stage-badge-3 {
+      background-color: #f0f9ff;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+    .accordion-recall-badge.folded.stage-badge-4 {
+      background-color: #fffbeb;
+      color: #b45309;
+      border: 1px solid #fde68a;
     }
     .accordion-recall-badge.expanded {
       background-color: #ecfdf5;
@@ -469,17 +490,50 @@
       background-color: #ccfbf1;
       border-color: #14b8a6;
     }
+    .accordion-recall-placeholder.stage-placeholder-3 {
+      background-color: rgba(240, 249, 255, 0.8);
+      border-color: #7dd3fc;
+      color: #0369a1;
+    }
+    .accordion-recall-placeholder.stage-placeholder-3:hover {
+      background-color: #e0f2fe;
+      border-color: #0284c7;
+    }
+    .accordion-recall-placeholder.stage-placeholder-4 {
+      background-color: rgba(255, 251, 235, 0.85);
+      border-color: #fcd34d;
+      color: #b45309;
+    }
+    .accordion-recall-placeholder.stage-placeholder-4:hover {
+      background-color: #fef3c7;
+      border-color: #d97706;
+    }
     .accordion-recall-children {
       border-left: 2px solid rgba(13, 148, 136, 0.32);
       margin-left: 8px;
-      padding-left: 6px;
+      padding-left: 14px;
       transition: filter 0.2s ease, opacity 0.2s ease;
+    }
+    .accordion-recall-children.stage-guide-3 {
+      border-left-color: rgba(2, 132, 199, 0.34);
+    }
+    .accordion-recall-children.stage-guide-4 {
+      border-left-color: rgba(217, 119, 6, 0.36);
+    }
+    @media (max-width: 767px) {
+      .accordion-recall-children {
+        margin-left: 6px;
+        padding-left: 8px;
+      }
     }
     .accordion-blur-masked {
       filter: blur(6px);
       opacity: 0.45;
       user-select: none;
       cursor: pointer;
+    }
+    .accordion-blur-masked > * {
+      pointer-events: none;
     }
     .accordion-blur-masked:hover {
       filter: blur(4.5px);
@@ -722,8 +776,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전 (빈칸·회상·계층연속필사 v15)">
-        v15
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="현재 수정 버전 (다단계 순차 회상·빈칸·필사 v16)">
+        v16
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -885,8 +939,8 @@
               <span id="clozeStatusText" class="text-[10px]">빈칸</span>
             </button>
 
-            <!-- [2순위] 1차 글머리 아코디언 백지 회상 토글 버튼 -->
-            <button type="button" onclick="toggleAccordionRecallMode()" id="btnAccordionToggle" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 shadow-2xs flex-shrink-0" title="1차 글머리 아코디언 백지 회상 모드">
+            <!-- [2순위] 다단계 글머리 순차 아코디언 백지 회상 토글 버튼 -->
+            <button type="button" onclick="toggleAccordionRecallMode()" id="btnAccordionToggle" class="px-2 py-1 text-[11px] font-bold rounded-lg border transition flex items-center gap-1 bg-[#faf8f5] text-stone-600 border-[#dcd5c7] hover:bg-teal-50 hover:text-teal-700 hover:border-teal-300 shadow-2xs flex-shrink-0" title="다단계 글머리(1단계→2단계→3단계) 순차 백지 회상 모드">
               <i class="fa-solid fa-bars-staggered text-teal-600 text-xs"></i>
               <span id="accordionStatusText" class="text-[10px]">회상</span>
             </button>
@@ -7395,9 +7449,9 @@
     }
 
     // =========================================================================
-    // [1순위 · 2순위 · 3순위] 암기 및 이해 강화 학습 엔진 (v15 계층 연속 필사 강화)
+    // [1순위 · 2순위 · 3순위] 암기 및 이해 강화 학습 엔진 (v16 다단계 순차 회상 & 계층 연속 필사)
     // 1순위: 클로즈(Cloze) 자동 빈칸 뚫기 + 초성 힌트
-    // 2순위: 1차 글머리 아코디언 백지 회상 (하위 논거 접기/블러 + 단일 계층 대응)
+    // 2순위: 다단계 글머리 순차 아코디언 백지 회상 (1단계 → 2단계 → 3단계... 순차 펼침/블러 + 단일 계층 대응)
     // 3순위: 고스트(Ghost) 오버레이 타이핑 필사 (1차→2차→3차 하위 계층 직행 & 자동 줄넘김)
     // =========================================================================
     let isClozeModeActive = false;
@@ -7411,6 +7465,7 @@
     let currentSlideAccordionGroups = [];
     let accordionExpandedSet = new Set();
     let currentSlideAccordionIsFlatFallback = false;
+    let currentSlideMaxBulletStage = 1;
 
     let isTranscriptionActive = false;
     let transcriptionScope = "full"; // "full" | "keyword"
@@ -7853,6 +7908,7 @@
       currentSlideClozeItems = [];
       currentSlideAccordionGroups = [];
       currentSlideAccordionIsFlatFallback = false;
+      currentSlideMaxBulletStage = 1;
       currentSlideTranscribeTargets = [];
 
       const isFullTranscribe = isTranscriptionActive && transcriptionScope === "full";
@@ -7870,13 +7926,10 @@
       let inCodeBlock = false;
       let codeBuffer = "";
       let activeGroup = null;
+      let groupStack = [];
+      let pendingGroupSpacers = 0;
 
-      const flushGroup = () => {
-        if (activeGroup) {
-          blocks.push(activeGroup);
-          activeGroup = null;
-        }
-      };
+      const stepUnitPx = window.innerWidth < 768 ? 16 : 24;
 
       const bulletStyles = [
         { icon: '<i class="fa-solid fa-circle text-[5.5px] text-emerald-700"></i>', color: "text-stone-900 font-medium" },
@@ -7885,7 +7938,88 @@
         { icon: '<i class="fa-solid fa-minus text-[6px] text-stone-400"></i>', color: "text-stone-600" }
       ];
 
-      // -------------------- Pass 1: 계층 구조 AST 생성 --------------------
+      const flushGroup = () => {
+        if (activeGroup) {
+          blocks.push(activeGroup);
+          activeGroup = null;
+          groupStack = [];
+        }
+        while (pendingGroupSpacers > 0) {
+          blocks.push({ type: "spacer" });
+          pendingGroupSpacers--;
+        }
+      };
+
+      const buildTreeItemNode = (spec, stage, absIndentPx) => {
+        const style = bulletStyles[Math.min(stage - 1, bulletStyles.length - 1)];
+        let prefixHtml = "";
+        let textClass = "text-stone-800";
+
+        if (spec.kind === "bullet") {
+          prefixHtml = `<span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">${style.icon}</span>`;
+          textClass = style.color;
+        } else if (spec.kind === "numbered") {
+          const numBadgeColor = stage === 1 ? "bg-[#efe9dc] text-stone-800 font-bold" : "bg-[#f4efe6] text-stone-600 text-[10px]";
+          prefixHtml = `<span class="flex-shrink-0 ${numBadgeColor} px-1.5 py-0.2 rounded border border-[#dcd3c1] mt-1 text-[10px]">${spec.numLabel}</span>`;
+          textClass = "text-stone-800";
+        } else if (spec.kind === "checkbox") {
+          prefixHtml = `<input type="checkbox" ${spec.isChecked ? "checked" : ""} disabled class="w-3.5 h-3.5 rounded text-emerald-700 mt-1 flex-shrink-0">`;
+          textClass = spec.isChecked ? "line-through text-stone-400" : "text-stone-800";
+        } else {
+          prefixHtml = "";
+          textClass = "font-normal text-stone-800";
+        }
+
+        return {
+          isSpacer: false,
+          kind: spec.kind,
+          isChecked: Boolean(spec.isChecked),
+          numLabel: spec.numLabel || "",
+          stage,
+          lineIdx: spec.lineIdx,
+          rawIndentUnits: spec.rawIndentUnits,
+          indentPaddingPx: absIndentPx,
+          rawContent: spec.rawContent,
+          trimmedLine: spec.trimmedLine,
+          prefixHtml,
+          textClass,
+          children: []
+        };
+      };
+
+      const startNewPrimaryGroup = (nodeSpec) => {
+        flushGroup();
+        const baseIndentPx = nodeSpec.rawIndentUnits > 0
+          ? Math.min(nodeSpec.rawIndentUnits, 4) * (window.innerWidth < 768 ? 10 : 16)
+          : 0;
+        const rootNode = buildTreeItemNode(nodeSpec, 1, baseIndentPx);
+        rootNode.type = "primaryGroup";
+        rootNode.baseIndentUnits = nodeSpec.rawIndentUnits;
+        rootNode.baseIndentPx = baseIndentPx;
+        activeGroup = rootNode;
+        groupStack = [rootNode];
+      };
+
+      const attachChildToActiveGroup = (nodeSpec) => {
+        while (groupStack.length > 1 && groupStack[groupStack.length - 1].rawIndentUnits >= nodeSpec.rawIndentUnits) {
+          groupStack.pop();
+        }
+        const parentNode = groupStack[groupStack.length - 1];
+        while (pendingGroupSpacers > 0) {
+          parentNode.children.push({ isSpacer: true });
+          pendingGroupSpacers--;
+        }
+        const stage = parentNode.stage + 1;
+        if (stage > currentSlideMaxBulletStage) {
+          currentSlideMaxBulletStage = stage;
+        }
+        const absIndentPx = activeGroup.baseIndentPx + (stage - 1) * stepUnitPx;
+        const childNode = buildTreeItemNode(nodeSpec, stage, absIndentPx);
+        parentNode.children.push(childNode);
+        groupStack.push(childNode);
+      };
+
+      // -------------------- Pass 1: 다단계 계층 구조 AST 생성 --------------------
       lines.forEach((line, lineIdx) => {
         if (line.trim().startsWith("```")) {
           flushGroup();
@@ -7909,7 +8043,7 @@
 
         if (!line.trim()) {
           if (activeGroup) {
-            activeGroup.children.push({ isSpacer: true });
+            pendingGroupSpacers++;
           } else {
             blocks.push({ type: "spacer" });
           }
@@ -7917,12 +8051,13 @@
         }
 
         const leadingWhitespaceMatch = line.match(/^[\t ]*/)[0];
-        let indentLevel = 0;
+        let rawIndentFloat = 0;
         for (let ch of leadingWhitespaceMatch) {
-          if (ch === "\t") indentLevel += 1;
-          else if (ch === " ") indentLevel += 0.5;
+          if (ch === "\t") rawIndentFloat += 1;
+          else if (ch === " ") rawIndentFloat += 0.5;
         }
-        indentLevel = Math.min(Math.floor(indentLevel), 4);
+        const rawIndentUnits = Math.floor(rawIndentFloat);
+        const indentLevel = Math.min(rawIndentUnits, 4);
         const indentPaddingPx = indentLevel * (window.innerWidth < 768 ? 10 : 16);
 
         const trimmed = line.trim();
@@ -8003,130 +8138,93 @@
         }
 
         if (trimmed.startsWith("[ ] ") || trimmed.startsWith("[x] ")) {
-          if (indentLevel === 0) flushGroup();
-          const checkNode = {
-            isSpacer: false,
+          const spec = {
             kind: "checkbox",
             isChecked: trimmed.startsWith("[x] "),
             lineIdx,
-            indentLevel,
-            indentPaddingPx,
+            rawIndentUnits,
             rawContent: trimmed.substring(4),
-            imgSlotsHtml
+            trimmedLine: trimmed
           };
-          if (activeGroup && indentLevel > 0) {
-            activeGroup.children.push(checkNode);
+          if (activeGroup && rawIndentUnits > activeGroup.baseIndentUnits) {
+            attachChildToActiveGroup(spec);
           } else {
-            blocks.push({ type: "standaloneItem", item: checkNode });
+            startNewPrimaryGroup(spec);
           }
           return;
         }
 
         if (trimmed.startsWith("•") || trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
           const content = trimmed.replace(/^[•\-\*]\s*/, "");
-          const style = bulletStyles[Math.min(indentLevel, bulletStyles.length - 1)];
-
-          if (indentLevel === 0) {
-            flushGroup();
-            activeGroup = {
-              type: "primaryGroup",
-              lineIdx,
-              indentLevel: 0,
-              indentPaddingPx,
-              rawContent: content,
-              prefixHtml: `<span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">${style.icon}</span>`,
-              textClass: style.color,
-              imgSlotsHtml,
-              children: []
-            };
+          const spec = {
+            kind: "bullet",
+            lineIdx,
+            rawIndentUnits,
+            rawContent: content,
+            trimmedLine: trimmed
+          };
+          if (!activeGroup || rawIndentUnits <= activeGroup.baseIndentUnits) {
+            startNewPrimaryGroup(spec);
           } else {
-            const bulletChild = {
-              isSpacer: false,
-              kind: "bullet",
-              lineIdx,
-              indentLevel,
-              indentPaddingPx,
-              rawContent: content,
-              style,
-              imgSlotsHtml
-            };
-            if (activeGroup) {
-              activeGroup.children.push(bulletChild);
-            } else {
-              blocks.push({ type: "standaloneItem", item: bulletChild });
-            }
+            attachChildToActiveGroup(spec);
           }
           return;
         }
 
         const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/);
         if (numMatch) {
-          const numBadgeColor = indentLevel === 0 ? "bg-[#efe9dc] text-stone-800 font-bold" : "bg-[#f4efe6] text-stone-600 text-[10px]";
-          const prefixBadge = `<span class="flex-shrink-0 ${numBadgeColor} px-1.5 py-0.2 rounded border border-[#dcd3c1] mt-1 text-[10px]">${numMatch[1]}</span>`;
-          if (indentLevel === 0) {
-            flushGroup();
-            activeGroup = {
-              type: "primaryGroup",
-              lineIdx,
-              indentLevel: 0,
-              indentPaddingPx,
-              rawContent: numMatch[2],
-              prefixHtml: prefixBadge,
-              textClass: "text-stone-800",
-              imgSlotsHtml,
-              children: []
-            };
+          const spec = {
+            kind: "numbered",
+            numLabel: numMatch[1],
+            lineIdx,
+            rawIndentUnits,
+            rawContent: numMatch[2],
+            trimmedLine: trimmed
+          };
+          if (!activeGroup || rawIndentUnits <= activeGroup.baseIndentUnits) {
+            startNewPrimaryGroup(spec);
           } else {
-            const numChild = {
-              isSpacer: false,
-              kind: "numbered",
-              lineIdx,
-              indentLevel,
-              indentPaddingPx,
-              rawContent: numMatch[2],
-              prefixBadge,
-              imgSlotsHtml
-            };
-            if (activeGroup) {
-              activeGroup.children.push(numChild);
-            } else {
-              blocks.push({ type: "standaloneItem", item: numChild });
-            }
+            attachChildToActiveGroup(spec);
           }
           return;
         }
 
-        if (indentLevel === 0) {
+        if (activeGroup && rawIndentUnits > activeGroup.baseIndentUnits) {
+          attachChildToActiveGroup({
+            kind: "paragraph",
+            lineIdx,
+            rawIndentUnits,
+            rawContent: trimmed,
+            trimmedLine: trimmed
+          });
+        } else if (rawIndentUnits === 0) {
           flushGroup();
           blocks.push({
             type: "flatParagraph",
             lineIdx,
             indentLevel: 0,
-            indentPaddingPx,
+            indentPaddingPx: 0,
             rawContent: trimmed,
             imgSlotsHtml
           });
         } else {
-          const paraChild = {
-            isSpacer: false,
-            kind: "paragraph",
-            lineIdx,
-            indentLevel,
-            indentPaddingPx,
-            rawContent: trimmed,
-            imgSlotsHtml
-          };
-          if (activeGroup) {
-            activeGroup.children.push(paraChild);
-          } else {
-            blocks.push({ type: "standaloneItem", item: paraChild });
-          }
+          flushGroup();
+          blocks.push({
+            type: "standaloneItem",
+            item: buildTreeItemNode({
+              kind: "paragraph",
+              lineIdx,
+              rawIndentUnits,
+              rawContent: trimmed,
+              trimmedLine: trimmed
+            }, 2, indentPaddingPx)
+          });
         }
       });
 
       flushGroup();
 
-      // 슬라이드 내 실제 2차 이하 하위 글머리가 존재하는지 확인
+      // 슬라이드 내 실제 2단계 이하 하위 글머리가 존재하는지 확인
       const hasAnyNestedChildren = blocks.some(
         b => b.type === "primaryGroup" && b.children.some(ch => !ch.isSpacer)
       );
@@ -8134,47 +8232,157 @@
         currentSlideAccordionIsFlatFallback = true;
       }
 
-      // 하위 노드 개별 렌더 헬퍼 (Pass 2에서 1차 글머리 바로 직후 순서대로 호출됨!)
-      const renderChildItemHtml = (ch, tier) => {
-        if (ch.isSpacer) return "<div class='h-2'></div>";
-        const effectiveTier = tier || (ch.indentLevel > 0 ? 2 : 1);
-
-        if (ch.kind === "checkbox") {
-          const inner = isFullTranscribe
-            ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
-            : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
-          return `<div data-tts-line="${ch.lineIdx}" ${ch.indentLevel === 0 ? 'data-scroll-anchor="true"' : ''} class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${ch.indentPaddingPx}px">
-            <input type="checkbox" ${ch.isChecked ? "checked" : ""} disabled class="w-3.5 h-3.5 rounded text-emerald-700">
-            <span class="flex-1 ${ch.isChecked ? "line-through text-stone-400" : "text-stone-800"}">${inner}</span>
-          </div>${ch.imgSlotsHtml}`;
-        }
-
-        if (ch.kind === "bullet") {
-          const inner = isFullTranscribe
-            ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
-            : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
-          return `<div data-tts-line="${ch.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${ch.indentPaddingPx}px">
-            <span class="flex items-center justify-center w-2.5 h-5 flex-shrink-0 mt-0.5">${ch.style.icon}</span>
-            <div class="flex-1 leading-[1.8] ${ch.style.color}">${inner}</div>
-          </div>${ch.imgSlotsHtml}`;
-        }
-
-        if (ch.kind === "numbered") {
-          const inner = isFullTranscribe
-            ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
-            : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
-          return `<div data-tts-line="${ch.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${ch.indentPaddingPx}px">
-            ${ch.prefixBadge}
-            <div class="flex-1 leading-[1.8] text-stone-800">${inner}</div>
-          </div>${ch.imgSlotsHtml}`;
-        }
-
-        // kind === "paragraph"
+      // 일반 / 빈칸 / 전문 필사 공통 재귀 렌더러 (위→아래 전위 순회)
+      const renderStandardTreeNode = (node) => {
+        if (node.isSpacer) return "<div class='h-2'></div>";
+        const tier = node.stage || 1;
+        const depth = Math.max(0, tier - 1);
+        const marginPx = node.indentPaddingPx || 0;
+        const imgHtml = buildSlideImageSlotsHtml(node.trimmedLine, node.lineIdx, marginPx);
         const inner = isFullTranscribe
-          ? registerFullLineTranscribeSlot(ch.rawContent, effectiveTier, ch.indentLevel)
-          : parseInline(ch.rawContent, effectiveTier, ch.indentLevel);
-        const tag = isFullTranscribe ? "div" : "p";
-        return `<${tag} data-tts-line="${ch.lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${ch.indentPaddingPx}px">${inner}</${tag}>${ch.imgSlotsHtml}`;
+          ? registerFullLineTranscribeSlot(node.rawContent, tier, depth)
+          : parseInline(node.rawContent, tier, depth);
+
+        let lineHtml = "";
+        if (node.kind === "paragraph") {
+          const tag = isFullTranscribe ? "div" : "p";
+          lineHtml = `<${tag} data-tts-line="${node.lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 ${node.textClass}" style="margin-left: ${marginPx}px">${inner}</${tag}>${imgHtml}`;
+        } else if (node.kind === "checkbox") {
+          lineHtml = `<div data-tts-line="${node.lineIdx}" class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${marginPx}px">
+            ${node.prefixHtml}
+            <span class="flex-1 leading-[1.8] ${node.textClass}">${inner}</span>
+          </div>${imgHtml}`;
+        } else {
+          const innerTag = isFullTranscribe ? "div" : "p";
+          lineHtml = `<div data-tts-line="${node.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${marginPx}px">
+            ${node.prefixHtml}
+            <${innerTag} class="flex-1 leading-[1.8] ${node.textClass}">${inner}</${innerTag}>
+          </div>${imgHtml}`;
+        }
+
+        const childrenHtml = (node.children && node.children.length > 0)
+          ? node.children.map(ch => renderStandardTreeNode(ch)).join("")
+          : "";
+        return lineHtml + childrenHtml;
+      };
+
+      const getStagePlaceholderLabel = (nextStage, count) => {
+        if (nextStage === 2) {
+          return `2단계 핵심 논거 ${count}줄을 먼저 떠올려 본 뒤 클릭하여 펼치기`;
+        }
+        if (nextStage === 3) {
+          return `3단계 세부 근거 ${count}줄을 먼저 떠올려 본 뒤 클릭하여 펼치기`;
+        }
+        return `${nextStage}단계 보충 내용 ${count}줄을 먼저 떠올려 본 뒤 클릭하여 펼치기`;
+      };
+
+      // 다단계 순차 회상 재귀 렌더러 (1단계 → 2단계 → 3단계 → 4단계...)
+      const renderAccordionTreeNode = (node, parentAccId = null, ancestorsAllExpanded = true) => {
+        if (node.isSpacer) return "<div class='h-2'></div>";
+
+        const tier = node.stage || 1;
+        const depth = Math.max(0, tier - 1);
+        const localMarginPx = tier === 1 ? (node.baseIndentPx || 0) : 0;
+        const imgHtml = buildSlideImageSlotsHtml(node.trimmedLine, node.lineIdx, localMarginPx);
+        const directRealChildren = (node.children || []).filter(c => !c.isSpacer);
+        const directCount = directRealChildren.length;
+        const hasSubLevel = directCount > 0;
+
+        // 빈칸(Cloze) ID 고정을 위해 항상 현재 줄 본문을 먼저 전위 순회 파싱
+        const innerHtml = parseInline(node.rawContent, tier, depth);
+
+        if (!hasSubLevel) {
+          if (node.kind === "paragraph") {
+            return `<p data-tts-line="${node.lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 ${node.textClass}" style="margin-left: ${localMarginPx}px">${innerHtml}</p>${imgHtml}`;
+          }
+          const leafRowHtml = `<div data-tts-line="${node.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${localMarginPx}px">
+            ${node.prefixHtml}
+            <p class="flex-1 leading-[1.8] ${node.textClass}">${innerHtml}</p>
+          </div>${imgHtml}`;
+          if (tier === 1) {
+            return `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">${leafRowHtml}</div>`;
+          }
+          return leafRowHtml;
+        }
+
+        const gId = currentSlideAccordionGroups.length;
+        const nextStage = tier + 1;
+        const stageColorTier = Math.min(nextStage, 4);
+        currentSlideAccordionGroups.push({
+          id: gId,
+          parentId: parentAccId,
+          stage: tier,
+          revealStage: nextStage,
+          childCount: directCount,
+          descendantIds: [],
+          isFlat: false
+        });
+
+        let ancPtr = parentAccId;
+        while (ancPtr !== null && ancPtr !== undefined) {
+          const ancGrp = currentSlideAccordionGroups[ancPtr];
+          if (!ancGrp) break;
+          ancGrp.descendantIds.push(gId);
+          ancPtr = ancGrp.parentId;
+        }
+
+        const isExp = accordionExpandedSet.has(gId);
+        const isSelfVisible = ancestorsAllExpanded;
+        const childrenAncestorsExpanded = ancestorsAllExpanded && isExp;
+
+        const rawChildrenJoined = node.children
+          .map(ch => renderAccordionTreeNode(ch, gId, childrenAncestorsExpanded))
+          .join("");
+
+        let badgeHtml = "";
+        if (!(accordionMaskStyle === "blur" && !isSelfVisible)) {
+          badgeHtml = isExp
+            ? `<span class="accordion-recall-badge expanded"><i class="fa-solid fa-check text-[8px]"></i><span>${nextStage}단계 ${directCount}줄 열림</span><i class="fa-solid fa-chevron-up text-[8px]"></i></span>`
+            : `<span class="accordion-recall-badge folded stage-badge-${stageColorTier}"><i class="fa-regular fa-lightbulb text-[9px]"></i><span>${nextStage}단계 ${directCount}줄 회상</span><i class="fa-solid fa-chevron-down text-[8px]"></i></span>`;
+        }
+
+        let childrenBlockHtml = "";
+        if (accordionMaskStyle === "blur") {
+          if (!isSelfVisible) {
+            childrenBlockHtml = `<div class="accordion-recall-children stage-guide-${stageColorTier} hidden">${rawChildrenJoined}</div>`;
+          } else if (!isExp) {
+            childrenBlockHtml = `<div class="accordion-recall-children stage-guide-${stageColorTier} accordion-blur-masked" onclick="onAccordionBlurClick(event, ${gId})" title="클릭하여 ${nextStage}단계 내용 선명하게 보기">${rawChildrenJoined}</div>`;
+          } else {
+            childrenBlockHtml = `<div class="accordion-recall-children stage-guide-${stageColorTier}">${rawChildrenJoined}</div>`;
+          }
+        } else {
+          const placeholderHtml = isExp
+            ? ""
+            : `<button type="button" onclick="toggleAccordionGroup(${gId}, event)" class="accordion-recall-placeholder stage-placeholder-${stageColorTier}"><i class="fa-solid fa-brain text-xs flex-shrink-0"></i><span>${getStagePlaceholderLabel(nextStage, directCount)}</span></button>`;
+          childrenBlockHtml = `${placeholderHtml}<div class="accordion-recall-children stage-guide-${stageColorTier} ${isExp ? "" : "hidden"}">${rawChildrenJoined}</div>`;
+        }
+
+        const triggerRowAttr = isSelfVisible
+          ? `onclick="onAccordionHeaderClick(event, ${gId})"`
+          : "";
+        const triggerRowCls = isSelfVisible
+          ? `accordion-primary-trigger stage-trigger-${Math.min(tier, 3)}`
+          : "";
+
+        const headerRowHtml = `<div data-tts-line="${node.lineIdx}" ${triggerRowAttr} class="tts-line-block ${triggerRowCls} px-1 flex items-start justify-between gap-2 my-1" style="margin-left: ${localMarginPx}px">
+          <div class="flex items-start gap-2 flex-1 min-w-0">
+            ${node.prefixHtml ? node.prefixHtml : ""}
+            <p class="flex-1 leading-[1.8] ${node.textClass}">${innerHtml}</p>
+          </div>
+          ${badgeHtml}
+        </div>${imgHtml}`;
+
+        if (tier === 1) {
+          return `<div class="primary-bullet-group accordion-recall-group" data-primary-bullet="true" data-scroll-anchor="true" data-accordion-group="${gId}">
+            ${headerRowHtml}
+            ${childrenBlockHtml}
+          </div>`;
+        }
+
+        return `<div class="accordion-recall-subnode" data-accordion-group="${gId}">
+          ${headerRowHtml}
+          ${childrenBlockHtml}
+        </div>`;
       };
 
       // -------------------- Pass 2: 위→아래 계층 순서대로 등록 및 HTML 렌더링 --------------------
@@ -8223,8 +8431,7 @@
           return;
         }
         if (b.type === "standaloneItem") {
-          const stTier = b.item.indentLevel > 0 ? 2 : 1;
-          html += renderChildItemHtml(b.item, stTier);
+          html += renderStandardTreeNode(b.item);
           return;
         }
 
@@ -8237,7 +8444,15 @@
             const splitObj = splitFlatLineForRecall(b.rawContent);
             if (splitObj) {
               const gId = currentSlideAccordionGroups.length;
-              currentSlideAccordionGroups.push({ id: gId, childCount: 1, isFlat: true });
+              currentSlideAccordionGroups.push({
+                id: gId,
+                parentId: null,
+                stage: 1,
+                revealStage: 2,
+                childCount: 1,
+                descendantIds: [],
+                isFlat: true
+              });
               const isExp = accordionExpandedSet.has(gId);
               const cueHtml = parseInline(splitObj.cue, 1, 0);
               const restHtml = parseInline(splitObj.rest, 1, 0);
@@ -8258,75 +8473,33 @@
         }
 
         if (b.type === "primaryGroup") {
-          const nonSpacerChildren = b.children.filter(c => !c.isSpacer);
-          const subCount = nonSpacerChildren.length;
-
-          // 그룹 내 하위 들여쓰기 단계(예: [2, 4] 또는 [1, 2])를 논리적 2차·3차·4차 계층 번호로 정규화
-          const uniqueChildIndents = Array.from(new Set(nonSpacerChildren.map(c => c.indentLevel))).sort((a, z) => a - z);
-          const getChildLogicalTier = (indentVal) => {
-            const idx = uniqueChildIndents.indexOf(indentVal);
-            return idx >= 0 ? (idx + 2) : 2;
-          };
-
-          // [3순위] 전문 필사 모드: 반드시 1차 상위 글머리 등록 후 -> 곧바로 하위 계층(2차·3차...) 순서대로 등록!
           if (isFullTranscribe) {
-            const pInner = registerFullLineTranscribeSlot(b.rawContent, 1, 0);
-            const childrenHtml = b.children.map(ch => renderChildItemHtml(ch, ch.isSpacer ? 2 : getChildLogicalTier(ch.indentLevel))).join("");
-            html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">`;
-            html += `<div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.indentPaddingPx}px">
-              ${b.prefixHtml}
-              <div class="flex-1 ${b.textClass}">${pInner}</div>
-            </div>${b.imgSlotsHtml}`;
-            html += childrenHtml;
-            html += `</div>`;
+            html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">${renderStandardTreeNode(b)}</div>`;
             return;
           }
 
-          // [2순위] 아코디언 백지 회상 모드 (하위 글머리가 있는 그룹)
-          if (isAccordionRecallActive && subCount > 0) {
-            const gId = currentSlideAccordionGroups.length;
-            currentSlideAccordionGroups.push({ id: gId, childCount: subCount, isFlat: false });
-            const isExp = accordionExpandedSet.has(gId);
-            // 1차 글머리 먼저 parseInline -> 그 다음 하위 글머리 순서로 parseInline!
-            const pInner = parseInline(b.rawContent, 1, 0);
-            const rawChildrenJoined = b.children.map(ch => renderChildItemHtml(ch, ch.isSpacer ? 2 : getChildLogicalTier(ch.indentLevel))).join("");
-
-            const badgeHtml = isExp
-              ? `<span class="accordion-recall-badge expanded"><i class="fa-solid fa-check text-[8px]"></i><span>${subCount}줄 확인</span><i class="fa-solid fa-chevron-up text-[8px]"></i></span>`
-              : `<span class="accordion-recall-badge folded"><i class="fa-regular fa-lightbulb text-[9px]"></i><span>하위 ${subCount}줄 회상</span><i class="fa-solid fa-chevron-down text-[8px]"></i></span>`;
-
-            let childrenBlockHtml = "";
-            if (accordionMaskStyle === "blur") {
-              childrenBlockHtml = `<div class="accordion-recall-children ${isExp ? "" : "accordion-blur-masked"}" ${isExp ? "" : `onclick="onAccordionBlurClick(event, ${gId})" title="클릭하여 하위 내용 선명하게 보기"`}>${rawChildrenJoined}</div>`;
-            } else {
-              const placeholderHtml = isExp
-                ? ""
-                : `<button type="button" onclick="toggleAccordionGroup(${gId}, event)" class="accordion-recall-placeholder"><i class="fa-solid fa-brain text-teal-600 text-xs"></i><span>하위 핵심 논거 ${subCount}줄을 먼저 떠올려 본 뒤 클릭하여 확인하세요</span></button>`;
-              childrenBlockHtml = `${placeholderHtml}<div class="accordion-recall-children ${isExp ? "" : "hidden"}">${rawChildrenJoined}</div>`;
-            }
-
-            html += `<div class="primary-bullet-group accordion-recall-group" data-primary-bullet="true" data-scroll-anchor="true" data-accordion-group="${gId}">
-              <div data-tts-line="${b.lineIdx}" onclick="onAccordionHeaderClick(event, ${gId})" class="tts-line-block accordion-primary-trigger px-1 flex items-start justify-between gap-2 my-1" style="margin-left: ${b.indentPaddingPx}px">
-                <div class="flex items-start gap-2 flex-1 min-w-0">
-                  ${b.prefixHtml}
-                  <p class="flex-1 leading-[1.8] ${b.textClass}">${pInner}</p>
-                </div>
-                ${badgeHtml}
-              </div>${b.imgSlotsHtml}
-              ${childrenBlockHtml}
-            </div>`;
+          if (isAccordionRecallActive && !currentSlideAccordionIsFlatFallback) {
+            html += renderAccordionTreeNode(b, null, true);
             return;
           }
 
-          // [2순위] 아코디언 백지 회상 모드 (단일 계층 슬라이드 폴백)
           if (isAccordionRecallActive && currentSlideAccordionIsFlatFallback) {
             const splitObj = splitFlatLineForRecall(b.rawContent);
             if (splitObj) {
               const gId = currentSlideAccordionGroups.length;
-              currentSlideAccordionGroups.push({ id: gId, childCount: 1, isFlat: true });
+              currentSlideAccordionGroups.push({
+                id: gId,
+                parentId: null,
+                stage: 1,
+                revealStage: 2,
+                childCount: 1,
+                descendantIds: [],
+                isFlat: true
+              });
               const isExp = accordionExpandedSet.has(gId);
               const cueHtml = parseInline(splitObj.cue, 1, 0);
               const restHtml = parseInline(splitObj.rest, 1, 0);
+              const imgHtml = buildSlideImageSlotsHtml(b.trimmedLine, b.lineIdx, b.baseIndentPx || 0);
               let answerPartHtml = "";
               if (isExp) {
                 answerPartHtml = ` <span class="text-teal-950 bg-teal-50/80 px-1.5 py-0.5 rounded border border-teal-200">${restHtml}</span> <button type="button" onclick="toggleAccordionGroup(${gId}, event)" class="text-[10px] text-teal-700 hover:underline font-bold ml-1">[접기 ▴]</button>`;
@@ -8336,25 +8509,16 @@
                 answerPartHtml = ` <button type="button" onclick="toggleAccordionGroup(${gId}, event)" class="accordion-inline-answer-btn"><i class="fa-regular fa-lightbulb text-[10px]"></i><span>뒷내용 회상 ▾</span></button>`;
               }
               html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">
-                <div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.indentPaddingPx}px">
+                <div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.baseIndentPx || 0}px">
                   ${b.prefixHtml}
                   <p class="flex-1 leading-[1.8] ${b.textClass}">${cueHtml}${answerPartHtml}</p>
-                </div>${b.imgSlotsHtml}
+                </div>${imgHtml}
               </div>`;
               return;
             }
           }
 
-          // 기본 렌더링 (일반 / 클로즈 빈칸 / 핵심어만 필사): 1차 상위 먼저 -> 하위 계층 순서대로!
-          const pInner = parseInline(b.rawContent, 1, 0);
-          const childrenHtml = b.children.map(ch => renderChildItemHtml(ch, ch.isSpacer ? 2 : getChildLogicalTier(ch.indentLevel))).join("");
-          html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">
-            <div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.indentPaddingPx}px">
-              ${b.prefixHtml}
-              <p class="flex-1 leading-[1.8] ${b.textClass}">${pInner}</p>
-            </div>${b.imgSlotsHtml}
-            ${childrenHtml}
-          </div>`;
+          html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true">${renderStandardTreeNode(b)}</div>`;
         }
       });
 
@@ -8557,12 +8721,29 @@
         `);
       }
 
-      // 2순위: 아코디언 백지 회상 배너
+      // 2순위: 다단계 순차 아코디언 백지 회상 배너
       if (isAccordionRecallActive) {
         const totalG = currentSlideAccordionGroups.length;
         const expCount = accordionExpandedSet.size;
         const allExp = totalG > 0 && expCount >= totalG;
-        const modeDesc = currentSlideAccordionIsFlatFallback ? "문장 후반부 회상" : "하위 논거 회상";
+        const modeDesc = currentSlideAccordionIsFlatFallback
+          ? "문장 후반부 회상"
+          : `1~${currentSlideMaxBulletStage}단계 순차`;
+
+        let stageButtonsHtml = "";
+        if (!currentSlideAccordionIsFlatFallback && totalG > 0 && currentSlideMaxBulletStage >= 2) {
+          const stageInfo = getActiveAccordionStageInfo();
+          const btns = [];
+          for (let st = 1; st <= currentSlideMaxBulletStage; st++) {
+            const isExact = stageInfo.exactStage === st;
+            const isPartial = !isExact && stageInfo.exactStage === null && stageInfo.maxReachedStage === st;
+            const cls = isExact
+              ? "bg-teal-600 text-white"
+              : (isPartial ? "bg-teal-100 text-teal-900" : "bg-white text-stone-600 hover:bg-teal-50");
+            btns.push(`<button type="button" onclick="setAccordionRecallStage(${st})" class="px-1.5 py-0.5 transition ${cls}" title="슬라이드 전체를 ${st}단계 글머리까지 표시">${st}단계</button>`);
+          }
+          stageButtonsHtml = `<div class="inline-flex rounded-md border border-teal-200 overflow-hidden text-[10px] font-bold">${btns.join("")}</div>`;
+        }
 
         sectionsHtml.push(`
           <div class="flex flex-wrap items-center justify-between gap-1.5 bg-teal-50/70 border border-teal-200/80 rounded-lg px-2 py-1">
@@ -8574,13 +8755,14 @@
               <span class="px-1.5 py-0.2 rounded-full bg-white border border-teal-200 text-teal-800 font-mono font-bold text-[10px]">
                 ${expCount}/${totalG} (${modeDesc})
               </span>
+              ${stageButtonsHtml}
               <div class="inline-flex rounded-md border border-teal-200 overflow-hidden text-[10px] font-bold">
                 <button type="button" onclick="setAccordionMaskStyle('fold')" class="px-1.5 py-0.5 transition ${accordionMaskStyle === "fold" ? "bg-teal-600 text-white" : "bg-white text-stone-600 hover:bg-teal-50"}">접기</button>
                 <button type="button" onclick="setAccordionMaskStyle('blur')" class="px-1.5 py-0.5 transition ${accordionMaskStyle === "blur" ? "bg-teal-600 text-white" : "bg-white text-stone-600 hover:bg-teal-50"}">블러</button>
               </div>
             </div>
             <div class="flex items-center gap-1">
-              <button type="button" onclick="openNextAccordionGroup()" ${allExp ? "disabled" : ""} class="px-2 py-0.5 rounded-md bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 text-[10px] font-bold transition disabled:opacity-40" title="위에서부터 순서대로 하나씩 펼치기 (단축키 Enter)">
+              <button type="button" onclick="openNextAccordionGroup()" ${allExp ? "disabled" : ""} class="px-2 py-0.5 rounded-md bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 text-[10px] font-bold transition disabled:opacity-40" title="현재 보이는 항목의 다음 하위 단계를 순서대로 하나씩 펼치기 (단축키 Enter)">
                 다음 열기 ▾
               </button>
               <button type="button" onclick="toggleAllAccordionGroups()" class="px-2 py-0.5 rounded-md ${allExp ? "bg-stone-700 text-white" : "bg-teal-600 hover:bg-teal-700 text-white"} text-[10px] font-bold transition">
@@ -8770,7 +8952,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // [2순위] 1차 글머리 아코디언 백지 회상 액션 함수들
+    // [2순위] 다단계 글머리 순차 아코디언 백지 회상 액션 함수들
     // -------------------------------------------------------------------------
     function toggleAccordionRecallMode() {
       if (!isAccordionRecallActive) {
@@ -8794,6 +8976,67 @@
       renderSlideViewer();
     }
 
+    function getHighestCollapsedAncestorId(groupId) {
+      let cur = currentSlideAccordionGroups[groupId];
+      let highestCollapsed = null;
+      while (cur && cur.parentId !== null && cur.parentId !== undefined) {
+        const parent = currentSlideAccordionGroups[cur.parentId];
+        if (!parent) break;
+        if (!accordionExpandedSet.has(parent.id)) {
+          highestCollapsed = parent.id;
+        }
+        cur = parent;
+      }
+      return highestCollapsed;
+    }
+
+    function isAccordionGroupVisible(groupId) {
+      return getHighestCollapsedAncestorId(groupId) === null;
+    }
+
+    function getActiveAccordionStageInfo() {
+      if (currentSlideAccordionIsFlatFallback || currentSlideAccordionGroups.length === 0) {
+        return { exactStage: null, maxReachedStage: 1 };
+      }
+      let maxReached = 1;
+      currentSlideAccordionGroups.forEach(g => {
+        if (accordionExpandedSet.has(g.id) && isAccordionGroupVisible(g.id)) {
+          if (g.revealStage > maxReached) maxReached = g.revealStage;
+        }
+      });
+
+      let exactStage = null;
+      for (let st = 1; st <= currentSlideMaxBulletStage; st++) {
+        const mustBeOpen = currentSlideAccordionGroups.filter(g => g.stage < st);
+        const mustBeClosed = currentSlideAccordionGroups.filter(g => g.stage >= st);
+        const okOpen = mustBeOpen.every(g => accordionExpandedSet.has(g.id));
+        const okClosed = mustBeClosed.every(g => !accordionExpandedSet.has(g.id));
+        if (okOpen && okClosed) {
+          exactStage = st;
+          break;
+        }
+      }
+      return { exactStage, maxReachedStage: maxReached };
+    }
+
+    function setAccordionRecallStage(targetStage) {
+      const clamped = Math.max(1, Math.min(currentSlideMaxBulletStage, Number(targetStage) || 1));
+      const container = document.getElementById("slideContent");
+      const prevScroll = container ? container.scrollTop : 0;
+
+      const nextSet = new Set();
+      currentSlideAccordionGroups.forEach(g => {
+        if (g.stage < clamped) {
+          nextSet.add(g.id);
+        }
+      });
+      accordionExpandedSet = nextSet;
+      renderSlideViewer();
+      if (container) {
+        container.scrollTop = prevScroll;
+      }
+    }
+
     function onAccordionHeaderClick(e, groupId) {
       if (e && e.target && e.target.closest(".cloze-chip, a, button")) return;
       toggleAccordionGroup(groupId, e);
@@ -8801,8 +9044,11 @@
 
     function onAccordionBlurClick(e, groupId) {
       if (e && e.target && e.target.closest(".cloze-chip, a")) return;
-      if (!accordionExpandedSet.has(groupId)) {
-        toggleAccordionGroup(groupId, e);
+      if (e) e.stopPropagation();
+      const collapsedAncestorId = getHighestCollapsedAncestorId(groupId);
+      const effectiveId = collapsedAncestorId !== null ? collapsedAncestorId : groupId;
+      if (!accordionExpandedSet.has(effectiveId)) {
+        toggleAccordionGroup(effectiveId, null);
       }
     }
 
@@ -8811,10 +9057,17 @@
       const container = document.getElementById("slideContent");
       const prevScroll = container ? container.scrollTop : 0;
 
-      if (accordionExpandedSet.has(groupId)) {
-        accordionExpandedSet.delete(groupId);
+      const collapsedAncestorId = getHighestCollapsedAncestorId(groupId);
+      const effectiveId = collapsedAncestorId !== null ? collapsedAncestorId : groupId;
+
+      if (accordionExpandedSet.has(effectiveId)) {
+        accordionExpandedSet.delete(effectiveId);
+        const grp = currentSlideAccordionGroups[effectiveId];
+        if (grp && Array.isArray(grp.descendantIds)) {
+          grp.descendantIds.forEach(descId => accordionExpandedSet.delete(descId));
+        }
       } else {
-        accordionExpandedSet.add(groupId);
+        accordionExpandedSet.add(effectiveId);
       }
       renderSlideViewer();
       if (container) {
@@ -8825,14 +9078,16 @@
     function openNextAccordionGroup() {
       const total = currentSlideAccordionGroups.length;
       for (let i = 0; i < total; i++) {
-        if (!accordionExpandedSet.has(i)) {
+        const grp = currentSlideAccordionGroups[i];
+        if (!grp) continue;
+        if (isAccordionGroupVisible(grp.id) && !accordionExpandedSet.has(grp.id)) {
           const container = document.getElementById("slideContent");
           const prevScroll = container ? container.scrollTop : 0;
-          accordionExpandedSet.add(i);
+          accordionExpandedSet.add(grp.id);
           renderSlideViewer();
           if (container) {
             container.scrollTop = prevScroll;
-            const grpEl = container.querySelector(`[data-accordion-group="${i}"]`);
+            const grpEl = container.querySelector(`[data-accordion-group="${grp.id}"]`);
             if (grpEl) scrollSlideElementByPrimaryBullet(grpEl, false);
           }
           return;
@@ -10538,7 +10793,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v15";
+    const APP_VERSION = "v16";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
