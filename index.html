@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v20)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v21)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -644,8 +644,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v20">
-        v20
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v21">
+        v21
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -8409,14 +8409,29 @@
       return false;
     }
 
+    function isSpaceSkippedChar(typedCh, targetCh) {
+      if (!typedCh || !targetCh) return false;
+      return /[\s\u00A0\u3000]/.test(typedCh) && !/[\s\u00A0\u3000]/.test(targetCh);
+    }
+
     function isFullTargetMatched(typedStr, targetStr) {
       const a = Array.from(typedStr || "");
       const b = Array.from(targetStr || "");
       if (a.length !== b.length || b.length === 0) return false;
+      let hasNonSpaceMatched = false;
       for (let i = 0; i < b.length; i++) {
+        if (isSpaceSkippedChar(a[i], b[i])) {
+          continue;
+        }
         if (!isCharEquivalentForTyping(a[i], b[i])) return false;
+        if (!/[\s\u00A0\u3000]/.test(b[i])) {
+          hasNonSpaceMatched = true;
+        }
       }
-      return true;
+      if (isSpaceSkippedChar(a[b.length - 1], b[b.length - 1])) {
+        return false;
+      }
+      return hasNonSpaceMatched;
     }
 
     function renderSingleGhostTargetSpans(tId) {
@@ -8453,7 +8468,9 @@
 
         if (relIdx < typedChars.length) {
           const uCh = typedChars[relIdx];
-          if (isDone || isCharEquivalentForTyping(uCh, gCh)) {
+          if (isSpaceSkippedChar(uCh, gCh)) {
+            spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-skipped${caretClass}" ${clickAttr}>${escapeHtml(gCh)}</span>`;
+          } else if (isDone || isCharEquivalentForTyping(uCh, gCh)) {
             spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-correct${caretClass}" ${clickAttr}>${escapeHtml(gCh)}</span>`;
           } else if (relIdx === typedChars.length - 1 && isActive && isHangulComposingPrefix(uCh, gCh, targetChars[i + 1] || "")) {
             spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-composing ghost-caret" ${clickAttr}>${escapeHtml(uCh)}</span>`;
@@ -8899,8 +8916,19 @@
       const evalLen = isPartialEnter ? Math.min(tArr.length, gArr.length) : gArr.length;
       const resolvedLeak = leakedChar || (tArr.length > 0 ? tArr[tArr.length - 1] : "");
 
+      const preservedChars = [];
+      for (let i = 0; i < evalLen; i++) {
+        if (i < tArr.length && isSpaceSkippedChar(tArr[i], gArr[i])) {
+          preservedChars.push(" ");
+        } else if (isPartialEnter) {
+          preservedChars.push(i < tArr.length ? tArr[i] : gArr[i]);
+        } else {
+          preservedChars.push(gArr[i]);
+        }
+      }
+
       transcribeProgressMap[tIdx] = {
-        typed: isPartialEnter ? tArr.slice(0, evalLen).join("") : effectiveTargetText,
+        typed: preservedChars.join(""),
         startOffset: startOff,
         completed: true
       };
@@ -9368,6 +9396,18 @@
               navigateSlide(1);
             } else {
               triggerEnterAdvanceOnCurrentTarget(getActiveGhostInputElement());
+            }
+            return;
+          }
+          if (e.code === "Space" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            if (!isSlideAllTranscribeCompleted()) {
+              focusActiveGhostInput(true);
+              const activeIn = getActiveGhostInputElement();
+              if (activeIn) {
+                activeIn.value = (activeIn.value || "") + " ";
+                handleGhostInputValueChange(activeGhostInputSlot);
+              }
             }
             return;
           }
@@ -9972,7 +10012,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v20";
+    const APP_VERSION = "v21";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
