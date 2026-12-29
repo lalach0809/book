@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v23)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v24)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -570,6 +570,55 @@
       opacity: 1;
     }
 
+
+    /* 한 화면 모아보기(연속) 모드 슬라이드 섹션 및 구분선 */
+    .stacked-slide-section {
+      position: relative;
+    }
+    .stacked-slide-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 1.35rem 0 0.95rem 0;
+      user-select: none;
+    }
+    .stacked-slide-divider-line {
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(to right, rgba(214, 204, 184, 0.35), #c7bca8, rgba(214, 204, 184, 0.35));
+    }
+    .stacked-slide-divider-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 10px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #57534e;
+      background-color: #f4efe6;
+      border: 1px solid #dcd3c1;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+    .stacked-slide-top-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      user-select: none;
+    }
+    .stacked-slide-admin-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
   </style>
 </head>
 <body class="bg-[#efece6] text-stone-800 h-screen flex flex-col overflow-hidden select-none md:select-auto">
@@ -644,8 +693,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v23">
-        v23
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v24">
+        v24
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -844,6 +893,18 @@
               </button>
             </div>
 
+
+            <!-- 슬라이드 표시 모드 전환 (개별 이동 / 한 화면 모아보기) -->
+            <div class="inline-flex items-center bg-[#f0ebe1] border border-[#dcd5c7] rounded-lg p-0.5 shadow-2xs flex-shrink-0" title="슬라이드 표시 모드 전환 (이동 / 모아보기)">
+              <button type="button" id="btnSlideModeSingle" onclick="setSlideDisplayMode('single')" class="px-1.5 py-0.5 text-[10px] font-bold rounded-md transition flex items-center gap-1 bg-emerald-700 text-white shadow-2xs" title="한 장씩 넘겨보는 슬라이드 이동 모드">
+                <i class="fa-regular fa-clone text-[9px]"></i>
+                <span class="hidden sm:inline">이동</span>
+              </button>
+              <button type="button" id="btnSlideModeStack" onclick="setSlideDisplayMode('stack')" class="px-1.5 py-0.5 text-[10px] font-bold rounded-md transition flex items-center gap-1 text-stone-600 hover:text-stone-900" title="현재 목차의 여러 슬라이드를 한 화면에 아래로 순차 나열">
+                <i class="fa-solid fa-layer-group text-[9px]"></i>
+                <span class="hidden sm:inline">모아보기</span>
+              </button>
+            </div>
 
             <div class="bg-[#faf8f5] border border-[#dcd5c7] px-2.5 py-0.5 rounded-lg text-[11px] font-semibold text-stone-700 shadow-2xs flex items-center gap-1">
               <i class="fa-regular fa-clone text-emerald-700 text-[10px]"></i>
@@ -1278,6 +1339,47 @@
     let cloudReadingProgress = {};
     let selectedLeafNode = null;
     let currentSlideIdx = 0;
+    let slideDisplayMode = localStorage.getItem("BOOK_SLIDE_DISPLAY_MODE") === "stack" ? "stack" : "single";
+
+    function isSlideStackMode() {
+      return slideDisplayMode === "stack";
+    }
+
+    function updateSlideDisplayModeUI() {
+      const btnSingle = document.getElementById("btnSlideModeSingle");
+      const btnStack = document.getElementById("btnSlideModeStack");
+      if (!btnSingle || !btnStack) return;
+
+      const activeCls = "px-1.5 py-0.5 text-[10px] font-bold rounded-md transition flex items-center gap-1 bg-emerald-700 text-white shadow-2xs";
+      const inactiveCls = "px-1.5 py-0.5 text-[10px] font-bold rounded-md transition flex items-center gap-1 text-stone-600 hover:text-stone-900";
+
+      if (isSlideStackMode()) {
+        btnSingle.className = inactiveCls;
+        btnStack.className = activeCls;
+      } else {
+        btnSingle.className = activeCls;
+        btnStack.className = inactiveCls;
+      }
+    }
+
+    function setSlideDisplayMode(mode) {
+      const nextMode = mode === "stack" ? "stack" : "single";
+      if (slideDisplayMode === nextMode) return;
+
+      stopTTS();
+      stopPrompter();
+      cancelInlineEdit();
+
+      slideDisplayMode = nextMode;
+      try {
+        localStorage.setItem("BOOK_SLIDE_DISPLAY_MODE", slideDisplayMode);
+      } catch (e) {}
+
+      updateSlideDisplayModeUI();
+      if (selectedLeafNode) {
+        renderSlideViewer();
+      }
+    }
 
     let isInlineEditing = false;
     let ttsUtterance = null;
@@ -3899,21 +4001,38 @@
       if (currentSlideIdx >= slides.length) currentSlideIdx = slides.length - 1;
       if (currentSlideIdx < 0) currentSlideIdx = 0;
 
+      const stackMode = isSlideStackMode();
       const cur = slides[currentSlideIdx];
       const curNum = document.getElementById("currentSlideNum");
       const totNum = document.getElementById("totalSlideNum");
       const pageTag = document.getElementById("pageTag");
-      if (curNum) curNum.textContent = currentSlideIdx + 1;
-      if (totNum) totNum.textContent = slides.length;
-      if (pageTag) pageTag.textContent = `Page ${currentSlideIdx + 1} / ${slides.length}`;
+      if (stackMode) {
+        if (curNum) curNum.textContent = slides.length > 1 ? `1~${slides.length}` : "1";
+        if (totNum) totNum.textContent = slides.length;
+        if (pageTag) pageTag.textContent = slides.length > 1 ? `모아보기 (${slides.length}장)` : `Page 1 / 1`;
+      } else {
+        if (curNum) curNum.textContent = currentSlideIdx + 1;
+        if (totNum) totNum.textContent = slides.length;
+        if (pageTag) pageTag.textContent = `Page ${currentSlideIdx + 1} / ${slides.length}`;
+      }
 
       const sHeader = document.getElementById("slideHeaderContainer");
       const slideTitle = document.getElementById("slideTitle");
       const tagBadge = document.getElementById("slideTagBadge");
 
-      const hasCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== node.title.trim() && cur.title.trim() !== (node.originalTitle || "").trim();
+      const isCustomSlideTitle = (slideObj) => {
+        return Boolean(
+          slideObj &&
+          slideObj.title &&
+          slideObj.title.trim() !== "" &&
+          slideObj.title.trim() !== node.title.trim() &&
+          slideObj.title.trim() !== (node.originalTitle || "").trim()
+        );
+      };
 
-      if (hasCustomTitle) {
+      const hasCustomTitle = isCustomSlideTitle(cur);
+
+      if (!stackMode && hasCustomTitle) {
         if (sHeader) sHeader.classList.remove("hidden");
         if (tagBadge) {
           tagBadge.textContent = `#${cur.order || currentSlideIdx + 1}`;
@@ -3927,7 +4046,7 @@
         if (sHeader) sHeader.classList.add("hidden");
       }
       
-      const isLastSlideOfNode = (currentSlideIdx === slides.length - 1);
+      const isLastSlideOfNode = stackMode || (currentSlideIdx === slides.length - 1);
       const isNodeDone = isNodeCompleted(node.id);
       
       let completeButtonHtml = "";
@@ -3955,18 +4074,77 @@
       resetSlideImageStateForCurrentSlide();
       prepareStudyModesBeforeSlideRender(node, currentSlideIdx);
 
+      let renderedBodyHtml = "";
+      if (stackMode) {
+        renderedBodyHtml = slides.map((sItem, sIdx) => {
+          const adminSlideBtns = isAdminLoggedIn && slides.length > 1
+            ? `<span class="inline-flex items-center gap-1 ml-1">
+                <button type="button" onclick="enableInlineEdit(${sIdx})" class="stacked-slide-admin-btn bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200" title="슬라이드 ${sIdx + 1} 수정"><i class="fa-solid fa-pen text-[9px]"></i></button>
+                <button type="button" onclick="deleteCurrentSlide(${sIdx})" class="stacked-slide-admin-btn bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200" title="슬라이드 ${sIdx + 1} 삭제"><i class="fa-solid fa-trash-can text-[9px]"></i></button>
+              </span>`
+            : "";
+
+          const dividerHtml = sIdx > 0
+            ? `<div class="stacked-slide-divider" data-scroll-anchor="true">
+                <span class="stacked-slide-divider-line"></span>
+                <span class="stacked-slide-divider-badge">
+                  <i class="fa-regular fa-clone text-emerald-700 text-[9px]"></i>
+                  <span>슬라이드 ${sIdx + 1} / ${slides.length}</span>
+                  ${adminSlideBtns}
+                </span>
+                <span class="stacked-slide-divider-line"></span>
+              </div>`
+            : (slides.length > 1
+              ? `<div class="stacked-slide-top-meta">
+                  <span class="stacked-slide-divider-badge">
+                    <i class="fa-regular fa-clone text-emerald-700 text-[9px]"></i>
+                    <span>슬라이드 1 / ${slides.length}</span>
+                    ${adminSlideBtns}
+                  </span>
+                </div>`
+              : "");
+
+          const customTitleHtml = isCustomSlideTitle(sItem)
+            ? `<div class="mb-1.5 pb-1 border-b border-[#efe9dc]">
+                <h3 data-tts-line="s${sIdx}-title" class="tts-line-block px-1 text-[10px] sm:text-[11px] md:text-[12.4px] font-bold leading-[1.8] ${theme.text}">${escapeHtml(sItem.title)}</h3>
+              </div>`
+            : "";
+
+          const slideHtml = renderNotionFormattedText(sItem.body || "", {
+            resetStudyState: sIdx === 0,
+            linePrefix: `s${sIdx}-`
+          });
+
+          return `<section class="stacked-slide-section" data-stack-slide-idx="${sIdx}">${dividerHtml}${customTitleHtml}${slideHtml}</section>`;
+        }).join("");
+      } else {
+        renderedBodyHtml = renderNotionFormattedText(cur.body || "", {
+          resetStudyState: true,
+          linePrefix: ""
+        });
+      }
+
       const contentElem = document.getElementById("slideContent");
       if (contentElem) {
         const ghostInputsHtml = isRecallTranscriptionEnabled()
           ? `<textarea id="ghostOverlayInputA" class="ghost-hidden-input" rows="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><textarea id="ghostOverlayInputB" class="ghost-hidden-input" rows="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>`
           : "";
         const transcribeWrapperCls = isRecallTranscriptionEnabled() ? " recall-transcribe-active" : "";
-        contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full${transcribeWrapperCls}">${renderNotionFormattedText(cur.body || "")}${completeButtonHtml}<div class='h-14 sm:h-16'></div>${ghostInputsHtml}<canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
+        contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full${transcribeWrapperCls}">${renderedBodyHtml}${completeButtonHtml}<div class='h-14 sm:h-16'></div>${ghostInputsHtml}<canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
         contentElem.scrollTop = 0;
         lastScrolledPrimaryAnchor = null;
         initSlideInkCanvas();
         updateSlideImageButtonUI();
         postRenderStudyModes();
+
+        if (stackMode && currentSlideIdx > 0) {
+          const targetSec = contentElem.querySelector(`.stacked-slide-section[data-stack-slide-idx="${currentSlideIdx}"]`);
+          if (targetSec) {
+            requestAnimationFrame(() => {
+              targetSec.scrollIntoView({ behavior: "auto", block: "start" });
+            });
+          }
+        }
       }
 
       const allNodes = getFlattenedSlideNodes();
@@ -3974,8 +4152,8 @@
       const hasPrevNode = nodeIdx > 0;
       const hasNextNode = nodeIdx !== -1 && nodeIdx < allNodes.length - 1;
 
-      const canGoPrev = (currentSlideIdx > 0) || hasPrevNode;
-      const canGoNext = (currentSlideIdx < slides.length - 1) || hasNextNode;
+      const canGoPrev = stackMode ? hasPrevNode : ((currentSlideIdx > 0) || hasPrevNode);
+      const canGoNext = stackMode ? hasNextNode : ((currentSlideIdx < slides.length - 1) || hasNextNode);
       
       if (prevBtn) prevBtn.disabled = !canGoPrev;
       if (nextBtn) nextBtn.disabled = !canGoNext;
@@ -3990,8 +4168,25 @@
           b.className = `h-1.5 rounded-full transition-all flex-shrink-0 ${
             idx === currentSlideIdx ? `${theme.dotColor} w-3.5 sm:w-4` : 'bg-[#d6ccb8] w-1.5 hover:bg-stone-400'
           }`;
-          b.title = `슬라이드 ${idx + 1} 이동`;
+          b.title = stackMode ? `슬라이드 ${idx + 1} 위치로 스크롤` : `슬라이드 ${idx + 1} 이동`;
           b.onclick = () => {
+            if (stackMode) {
+              currentSlideIdx = idx;
+              const targetSec = document.querySelector(`#slideContent .stacked-slide-section[data-stack-slide-idx="${idx}"]`);
+              if (targetSec) {
+                targetSec.scrollIntoView({ behavior: "smooth", block: "start" });
+              }
+              if (selectedLeafNode) {
+                recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
+              }
+              dots.querySelectorAll("button").forEach((btn, i) => {
+                btn.className = `h-1.5 rounded-full transition-all flex-shrink-0 ${
+                  i === idx ? `${theme.dotColor} w-3.5 sm:w-4` : 'bg-[#d6ccb8] w-1.5 hover:bg-stone-400'
+                }`;
+              });
+              updateOverallProgress();
+              return;
+            }
             const isChanged = currentSlideIdx !== idx;
             currentSlideIdx = idx;
             prompterLineIndex = 0;
@@ -4026,21 +4221,24 @@
       clearPrompterTimer();
 
       const slides = selectedLeafNode.slides;
-      const targetIdx = currentSlideIdx + dir;
+      const stackMode = isSlideStackMode();
 
-      if (targetIdx >= 0 && targetIdx < slides.length) {
-        currentSlideIdx = targetIdx;
-        recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
-        prompterLineIndex = 0;
-        prompterCharIndex = 0;
-        renderSlideViewer();
-        return;
+      if (!stackMode) {
+        const targetIdx = currentSlideIdx + dir;
+        if (targetIdx >= 0 && targetIdx < slides.length) {
+          currentSlideIdx = targetIdx;
+          recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
+          prompterLineIndex = 0;
+          prompterCharIndex = 0;
+          renderSlideViewer();
+          return;
+        }
       }
 
       const allNodes = getFlattenedSlideNodes();
       const nodeIdx = allNodes.findIndex(n => n.id === selectedLeafNode.id);
 
-      if (dir > 0 && targetIdx >= slides.length) {
+      if (dir > 0) {
         if (nodeIdx !== -1 && nodeIdx < allNodes.length - 1) {
           selectedLeafNode = allNodes[nodeIdx + 1];
           expandAncestorsForNode(selectedLeafNode.id);
@@ -4054,11 +4252,13 @@
         return;
       }
 
-      if (dir < 0 && targetIdx < 0) {
+      if (dir < 0) {
         if (nodeIdx > 0) {
           selectedLeafNode = allNodes[nodeIdx - 1];
           expandAncestorsForNode(selectedLeafNode.id);
-          currentSlideIdx = Math.max(0, (selectedLeafNode.slides ? selectedLeafNode.slides.length - 1 : 0));
+          currentSlideIdx = stackMode
+            ? 0
+            : Math.max(0, (selectedLeafNode.slides ? selectedLeafNode.slides.length - 1 : 0));
           recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           prompterLineIndex = 0;
           prompterCharIndex = 0;
@@ -4457,6 +4657,7 @@
         }
       } else {
         const hasNextSlideInNode =
+          !isSlideStackMode() &&
           selectedLeafNode &&
           Array.isArray(selectedLeafNode.slides) &&
           currentSlideIdx < selectedLeafNode.slides.length - 1;
@@ -5108,7 +5309,7 @@
     }
 
     // 관리자 기능
-    function enableInlineEdit() {
+    function enableInlineEdit(slideIdxOverride = null) {
       if (!isAdminLoggedIn) {
         alert("슬라이드 수정은 관리자만 가능합니다.");
         return;
@@ -5116,6 +5317,9 @@
       if (!selectedLeafNode || !selectedLeafNode.slides || selectedLeafNode.slides.length === 0) {
         alert("수정할 슬라이드가 없습니다.");
         return;
+      }
+      if (typeof slideIdxOverride === "number" && slideIdxOverride >= 0 && slideIdxOverride < selectedLeafNode.slides.length) {
+        currentSlideIdx = slideIdxOverride;
       }
       if (isAccordionRecallActive || isTranscriptionActive) {
         disableAllStudyModesCleanly(true);
@@ -5237,12 +5441,15 @@
       }
     }
 
-    async function deleteCurrentSlide() {
+    async function deleteCurrentSlide(slideIdxOverride = null) {
       if (!isAdminLoggedIn) {
         alert("슬라이드 삭제는 관리자만 가능합니다.");
         return;
       }
       if (!selectedLeafNode || !selectedLeafNode.slides || selectedLeafNode.slides.length === 0) return;
+      if (typeof slideIdxOverride === "number" && slideIdxOverride >= 0 && slideIdxOverride < selectedLeafNode.slides.length) {
+        currentSlideIdx = slideIdxOverride;
+      }
 
       const curSlide = selectedLeafNode.slides[currentSlideIdx];
       if (!curSlide || !curSlide.rowIndex) return;
@@ -6198,6 +6405,7 @@
           isAdminLoggedIn = false;
           cancelInlineEdit();
           updateAdminUI();
+          if (isSlideStackMode() && selectedLeafNode) renderSlideViewer();
           alert("일반 뷰어 모드로 전환되었습니다.");
         }
       } else {
@@ -6206,6 +6414,7 @@
         if (inputPw === ADMIN_PASSWORD) {
           isAdminLoggedIn = true;
           updateAdminUI();
+          if (isSlideStackMode() && selectedLeafNode) renderSlideViewer();
           alert("관리자 모드로 전환되었습니다. 슬라이드 등록, 수정, 삭제 기능이 활성화됩니다.");
         } else {
           alert("비밀번호가 일치하지 않습니다.");
@@ -6775,51 +6984,68 @@
         return;
       }
 
-      const cur = selectedLeafNode.slides[currentSlideIdx];
+      const stackMode = isSlideStackMode();
       const segments = [];
 
-      const hasVisibleCustomTitle = cur.title && cur.title.trim() !== "" && cur.title.trim() !== selectedLeafNode.title.trim() && cur.title.trim() !== (selectedLeafNode.originalTitle || "").trim();
-      const rawTitle = includeNodeTitle ? (cur.title || selectedLeafNode.title || "") : (cur.title || "");
-      const titleToRead = cleanTextForSpeech(rawTitle);
+      const pushSlideSegments = (slideObj, sIdx, allowNodeTitle, linePrefix, titleTargetKey) => {
+        const hasVisibleCustomTitle = Boolean(
+          slideObj &&
+          slideObj.title &&
+          slideObj.title.trim() !== "" &&
+          slideObj.title.trim() !== selectedLeafNode.title.trim() &&
+          slideObj.title.trim() !== (selectedLeafNode.originalTitle || "").trim()
+        );
+        const rawTitle = allowNodeTitle ? (slideObj.title || selectedLeafNode.title || "") : (slideObj.title || "");
+        const titleToRead = cleanTextForSpeech(rawTitle);
 
-      if (titleToRead) {
-        const titleLangSegs = splitTextByLanguage(titleToRead);
-        titleLangSegs.forEach(s => {
-                    segments.push({
-            lang: s.lang,
-            text: s.text,
-            lineTarget: hasVisibleCustomTitle ? 'title' : null
-          });
-        });
-      }
-
-      const bodyLines = (cur.body || "").split('\n');
-      let inCodeBlock = false;
-      bodyLines.forEach((rawLine, lineIdx) => {
-        const trimmed = rawLine.trim();
-        if (trimmed.startsWith("```")) {
-          inCodeBlock = !inCodeBlock;
-          return;
-        }
-        if (inCodeBlock || !trimmed || /^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
-          return;
-        }
-
-        const cleanedLine = cleanTextForSpeech(trimmed);
-        if (cleanedLine) {
-          const langSegs = splitTextByLanguage(cleanedLine);
-          langSegs.forEach(s => {
-                        segments.push({
+        if (titleToRead) {
+          const titleLangSegs = splitTextByLanguage(titleToRead);
+          titleLangSegs.forEach(s => {
+            segments.push({
               lang: s.lang,
               text: s.text,
-              lineTarget: lineIdx
+              lineTarget: hasVisibleCustomTitle ? titleTargetKey : null
             });
           });
         }
-      });
+
+        const bodyLines = (slideObj.body || "").split('\n');
+        let inCodeBlock = false;
+        bodyLines.forEach((rawLine, lineIdx) => {
+          const trimmed = rawLine.trim();
+          if (trimmed.startsWith("```")) {
+            inCodeBlock = !inCodeBlock;
+            return;
+          }
+          if (inCodeBlock || !trimmed || /^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
+            return;
+          }
+
+          const cleanedLine = cleanTextForSpeech(trimmed);
+          if (cleanedLine) {
+            const langSegs = splitTextByLanguage(cleanedLine);
+            langSegs.forEach(s => {
+              segments.push({
+                lang: s.lang,
+                text: s.text,
+                lineTarget: `${linePrefix}${lineIdx}`
+              });
+            });
+          }
+        });
+      };
+
+      if (stackMode) {
+        selectedLeafNode.slides.forEach((sObj, sIdx) => {
+          pushSlideSegments(sObj, sIdx, includeNodeTitle && sIdx === 0, `s${sIdx}-`, `s${sIdx}-title`);
+        });
+      } else {
+        const cur = selectedLeafNode.slides[currentSlideIdx];
+        pushSlideSegments(cur, currentSlideIdx, includeNodeTitle, "", "title");
+      }
 
       if (segments.length === 0) {
-        if (currentSlideIdx < selectedLeafNode.slides.length - 1) {
+        if (!stackMode && currentSlideIdx < selectedLeafNode.slides.length - 1) {
           currentSlideIdx++;
           recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
           renderSlideViewer();
@@ -6905,7 +7131,7 @@
         }
 
         if (isTTSPlaying && selectedLeafNode && selectedLeafNode.slides) {
-          if (currentSlideIdx < selectedLeafNode.slides.length - 1) {
+          if (!isSlideStackMode() && currentSlideIdx < selectedLeafNode.slides.length - 1) {
             currentSlideIdx++;
             recordCurrentSlideBookmark(selectedLeafNode, currentSlideIdx);
             renderSlideViewer();
@@ -7482,12 +7708,19 @@
       return `<div class="ghost-target-box ghost-target-block${subClass}" id="ghostBox_${tId}" data-transcribe-id="${tId}" onclick="onGhostBoxClick(event, ${tId})"><div id="ghostRender_${tId}" class="leading-[1.8]"></div></div>`;
     }
 
-    function renderNotionFormattedText(raw) {
+    function renderNotionFormattedText(raw, options = {}) {
+      const resetStudyState = options.resetStudyState !== false;
+      const linePrefix = options.linePrefix || "";
+
+      if (resetStudyState) {
+        currentSlideAccordionGroups = [];
+        currentSlideTranscribeTargets = [];
+      }
+      currentSlideAccordionIsFlatFallback = false;
+
       if (!raw) return "<p class='text-stone-400 italic text-xs'>내용이 없습니다.</p>";
 
-      currentSlideAccordionGroups = [];
-      currentSlideAccordionIsFlatFallback = false;
-      currentSlideTranscribeTargets = [];
+      const toLineKey = (idx) => `${linePrefix}${idx}`;
 
       const isFullTranscribe = isRecallTranscriptionEnabled();
 
@@ -7625,7 +7858,7 @@
         const indentPaddingPx = indentLevel * (window.innerWidth < 768 ? 10 : 16);
 
         const trimmed = line.trim();
-        const imgSlotsHtml = buildSlideImageSlotsHtml(trimmed, lineIdx, indentPaddingPx);
+        const imgSlotsHtml = buildSlideImageSlotsHtml(trimmed, toLineKey(lineIdx), indentPaddingPx);
 
         if (/^(\-\-\-|\*\*\*|___)$/.test(trimmed)) {
           flushGroup();
@@ -7722,7 +7955,7 @@
         const tier = node.stage || 1;
         const depth = Math.max(0, tier - 1);
         const marginPx = node.indentPaddingPx || 0;
-        const imgHtml = buildSlideImageSlotsHtml(node.trimmedLine, node.lineIdx, marginPx);
+        const imgHtml = buildSlideImageSlotsHtml(node.trimmedLine, toLineKey(node.lineIdx), marginPx);
         const inner = isFullTranscribe
           ? registerFullLineTranscribeSlot(node.rawContent, tier, depth, { isVisible: true })
           : parseInline(node.rawContent);
@@ -7730,15 +7963,15 @@
         let lineHtml = "";
         if (node.kind === "paragraph") {
           const tag = isFullTranscribe ? "div" : "p";
-          lineHtml = `<${tag} data-tts-line="${node.lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 ${node.textClass}" style="margin-left: ${marginPx}px">${inner}</${tag}>${imgHtml}`;
+          lineHtml = `<${tag} data-tts-line="${toLineKey(node.lineIdx)}" class="tts-line-block px-1 leading-[1.8] mb-1.5 ${node.textClass}" style="margin-left: ${marginPx}px">${inner}</${tag}>${imgHtml}`;
         } else if (node.kind === "checkbox") {
-          lineHtml = `<div data-tts-line="${node.lineIdx}" class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${marginPx}px">
+          lineHtml = `<div data-tts-line="${toLineKey(node.lineIdx)}" class="tts-line-block px-1 flex items-center gap-1.5 my-1 pl-0.5" style="margin-left: ${marginPx}px">
             ${node.prefixHtml}
             <span class="flex-1 leading-[1.8] ${node.textClass}">${inner}</span>
           </div>${imgHtml}`;
         } else {
           const innerTag = isFullTranscribe ? "div" : "p";
-          lineHtml = `<div data-tts-line="${node.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${marginPx}px">
+          lineHtml = `<div data-tts-line="${toLineKey(node.lineIdx)}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${marginPx}px">
             ${node.prefixHtml}
             <${innerTag} class="flex-1 leading-[1.8] ${node.textClass}">${inner}</${innerTag}>
           </div>${imgHtml}`;
@@ -7757,7 +7990,7 @@
         const tier = node.stage || 1;
         const depth = Math.max(0, tier - 1);
         const localMarginPx = tier === 1 ? (node.baseIndentPx || 0) : 0;
-        const imgHtml = buildSlideImageSlotsHtml(node.trimmedLine, node.lineIdx, localMarginPx);
+        const imgHtml = buildSlideImageSlotsHtml(node.trimmedLine, toLineKey(node.lineIdx), localMarginPx);
         const directRealChildren = (node.children || []).filter(c => !c.isSpacer);
         const directCount = directRealChildren.length;
         const hasSubLevel = directCount > 0;
@@ -7775,9 +8008,9 @@
             : parseInline(node.rawContent);
 
           if (node.kind === "paragraph") {
-            return `<${innerTag} data-tts-line="${node.lineIdx}" class="tts-line-block px-1 leading-[1.8] mb-1.5 ${node.textClass}" style="margin-left: ${localMarginPx}px">${innerHtml}</${innerTag}>${imgHtml}`;
+            return `<${innerTag} data-tts-line="${toLineKey(node.lineIdx)}" class="tts-line-block px-1 leading-[1.8] mb-1.5 ${node.textClass}" style="margin-left: ${localMarginPx}px">${innerHtml}</${innerTag}>${imgHtml}`;
           }
-          const leafRowHtml = `<div data-tts-line="${node.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${localMarginPx}px">
+          const leafRowHtml = `<div data-tts-line="${toLineKey(node.lineIdx)}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${localMarginPx}px">
             ${node.prefixHtml}
             <${innerTag} class="flex-1 leading-[1.8] ${node.textClass}">${innerHtml}</${innerTag}>
           </div>${imgHtml}`;
@@ -7834,7 +8067,7 @@
         const triggerRowAttr = isSelfVisible ? `onclick="onAccordionHeaderClick(event, ${gId})"` : "";
         const triggerRowCls = isSelfVisible ? `accordion-primary-trigger stage-trigger-${Math.min(tier, 3)}` : "";
 
-        const headerRowHtml = `<div data-tts-line="${node.lineIdx}" ${triggerRowAttr} class="tts-line-block ${triggerRowCls} px-1 flex items-start justify-between gap-2 my-1" style="margin-left: ${localMarginPx}px">
+        const headerRowHtml = `<div data-tts-line="${toLineKey(node.lineIdx)}" ${triggerRowAttr} class="tts-line-block ${triggerRowCls} px-1 flex items-start justify-between gap-2 my-1" style="margin-left: ${localMarginPx}px">
           <div class="flex items-start gap-2 flex-1 min-w-0">
             ${node.prefixHtml ? node.prefixHtml : ""}
             <${innerTag} class="flex-1 leading-[1.8] ${node.textClass}">${innerHtml}</${innerTag}>
@@ -7906,11 +8139,11 @@
             ? registerFullLineTranscribeSlot(b.rawContent, 1, b.indentLevel, { isVisible: true })
             : parseInline(b.rawContent);
           if (b.level === 3) {
-            html += `<h4 data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${b.indentPaddingPx}px">${inner}</h4>${b.imgSlotsHtml}`;
+            html += `<h4 data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h3" style="margin-left: ${b.indentPaddingPx}px">${inner}</h4>${b.imgSlotsHtml}`;
           } else if (b.level === 2) {
-            html += `<h3 data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${b.indentPaddingPx}px">${inner}</h3>${b.imgSlotsHtml}`;
+            html += `<h3 data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h2" style="margin-left: ${b.indentPaddingPx}px">${inner}</h3>${b.imgSlotsHtml}`;
           } else {
-            html += `<h2 data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${b.indentPaddingPx}px">${inner}</h2>${b.imgSlotsHtml}`;
+            html += `<h2 data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block px-1 notion-h1" style="margin-left: ${b.indentPaddingPx}px">${inner}</h2>${b.imgSlotsHtml}`;
           }
           return;
         }
@@ -7918,7 +8151,7 @@
           const inner = isFullTranscribe
             ? registerFullLineTranscribeSlot(b.rawContent, 1, b.indentLevel, { isVisible: true })
             : parseInline(b.rawContent);
-          html += `<div data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${b.indentPaddingPx}px">
+          html += `<div data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block notion-callout flex items-start gap-2.5" style="margin-left: ${b.indentPaddingPx}px">
             <span class="text-base flex-shrink-0">${b.icon}</span>
             <div class="flex-1 font-normal text-stone-800">${inner}</div>
           </div>${b.imgSlotsHtml}`;
@@ -7928,7 +8161,7 @@
           const inner = isFullTranscribe
             ? registerFullLineTranscribeSlot(b.rawContent, 1, b.indentLevel, { isVisible: true })
             : parseInline(b.rawContent);
-          html += `<blockquote data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${b.indentPaddingPx}px">${inner}</blockquote>${b.imgSlotsHtml}`;
+          html += `<blockquote data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block notion-quote" style="margin-left: ${b.indentPaddingPx}px">${inner}</blockquote>${b.imgSlotsHtml}`;
           return;
         }
         if (b.type === "standaloneItem") {
@@ -7940,15 +8173,15 @@
           if (isAccordionRecallActive && currentSlideAccordionIsFlatFallback) {
             const pair = renderFlatRecallInlinePair(b.rawContent);
             if (pair) {
-              html += `<div data-tts-line="${b.lineIdx}" data-scroll-anchor="true" data-accordion-group="${pair.gId}" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${b.indentPaddingPx}px">${pair.html}</div>${b.imgSlotsHtml}`;
+              html += `<div data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" data-accordion-group="${pair.gId}" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${b.indentPaddingPx}px">${pair.html}</div>${b.imgSlotsHtml}`;
               return;
             }
           }
           if (isFullTranscribe) {
-            html += `<div data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 mb-1.5" style="margin-left: ${b.indentPaddingPx}px">${registerFullLineTranscribeSlot(b.rawContent, 1, 0, { isVisible: true })}</div>${b.imgSlotsHtml}`;
+            html += `<div data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block px-1 mb-1.5" style="margin-left: ${b.indentPaddingPx}px">${registerFullLineTranscribeSlot(b.rawContent, 1, 0, { isVisible: true })}</div>${b.imgSlotsHtml}`;
             return;
           }
-          html += `<p data-tts-line="${b.lineIdx}" data-scroll-anchor="true" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${b.indentPaddingPx}px">${parseInline(b.rawContent)}</p>${b.imgSlotsHtml}`;
+          html += `<p data-tts-line="${toLineKey(b.lineIdx)}" data-scroll-anchor="true" class="tts-line-block px-1 leading-[1.8] mb-1.5 font-normal text-stone-800" style="margin-left: ${b.indentPaddingPx}px">${parseInline(b.rawContent)}</p>${b.imgSlotsHtml}`;
           return;
         }
 
@@ -7961,9 +8194,9 @@
           if (isAccordionRecallActive && currentSlideAccordionIsFlatFallback) {
             const pair = renderFlatRecallInlinePair(b.rawContent);
             if (pair) {
-              const imgHtml = buildSlideImageSlotsHtml(b.trimmedLine, b.lineIdx, b.baseIndentPx || 0);
+              const imgHtml = buildSlideImageSlotsHtml(b.trimmedLine, toLineKey(b.lineIdx), b.baseIndentPx || 0);
               html += `<div class="primary-bullet-group" data-primary-bullet="true" data-scroll-anchor="true" data-accordion-group="${pair.gId}">
-                <div data-tts-line="${b.lineIdx}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.baseIndentPx || 0}px">
+                <div data-tts-line="${toLineKey(b.lineIdx)}" class="tts-line-block px-1 flex items-start gap-2 my-1" style="margin-left: ${b.baseIndentPx || 0}px">
                   ${b.prefixHtml}
                   <div class="flex-1 leading-[1.8] ${b.textClass}">${pair.html}</div>
                 </div>${imgHtml}
@@ -7984,9 +8217,9 @@
     // -------------------------------------------------------------------------
     function getCurrentStudySlideUniqueKey(nodeOverride = null, slideIdxOverride = null) {
       const n = nodeOverride || selectedLeafNode;
-      const sIdx = slideIdxOverride !== null ? slideIdxOverride : currentSlideIdx;
+      const sKey = isSlideStackMode() ? "stack" : (slideIdxOverride !== null ? slideIdxOverride : currentSlideIdx);
       if (!selectedGenre || !currentBookData.title || !n) return "";
-      return `${selectedGenre}___${currentBookData.title}___${n.id}___${sIdx}`;
+      return `${selectedGenre}___${currentBookData.title}___${n.id}___${sKey}`;
     }
 
     function prepareStudyModesBeforeSlideRender(node, slideIdx) {
@@ -10621,7 +10854,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v23";
+    const APP_VERSION = "v24";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
@@ -11473,7 +11706,8 @@
 
     function getCurrentSlideInkKey() {
       if (!selectedGenre || !currentBookData.title || !selectedLeafNode) return null;
-      return `BOOK_INK_V1_${selectedGenre}_${currentBookData.title}_${selectedLeafNode.id}_${currentSlideIdx}`;
+      const sKey = isSlideStackMode() ? "stack" : currentSlideIdx;
+      return `BOOK_INK_V1_${selectedGenre}_${currentBookData.title}_${selectedLeafNode.id}_${sKey}`;
     }
 
     function loadSlideInkStrokes() {
@@ -11866,6 +12100,7 @@
     window.addEventListener("DOMContentLoaded", () => {
       initGenreDropdown();
       updateUserLoginUI();
+      updateSlideDisplayModeUI();
       setupSwipeGesture();
       setupPrompterClickHandler();
       setupPrimaryBulletWheelScroll();
