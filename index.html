@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v22)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v23)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -644,8 +644,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v22">
-        v22
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v23">
+        v23
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -876,9 +876,8 @@
 
                 <select id="prompterSpeedSelect" onchange="changePrompterSpeed(this.value)" class="bg-transparent hover:bg-stone-200/50 text-stone-600 text-[10px] rounded px-1 py-0.5 border border-[#dcd5c7] focus:outline-none cursor-pointer" title="재생 및 글자 진행 속도">
                   <option value="115">느림 (1.0x)</option>
-                  <option value="80" selected>보통 (1.4x)</option>
-                  <option value="60">빠름 (1.7x)</option>
-                  <option value="45">매우빠름 (2.0x)</option>
+                  <option value="95" selected>보통 (1.2x)</option>
+                  <option value="80">빠름 (1.4x)</option>
                 </select>
 
                 <span id="prompterLineCounter" class="text-stone-400 font-mono">0 / 0</span>
@@ -1295,7 +1294,7 @@
     let prompterCharIndex = 0;
     let prompterLineCharSpans = [];
     let prompterTimer = null;
-    let prompterStepMs = 80;
+    let prompterStepMs = 95;
 
     let isTTSPrompterActive = false;
     let isTTSPrompterPaused = false;
@@ -1304,7 +1303,7 @@
     let ttsPrompterLineCharSpans = [];
     let ttsPrompterLineWeights = [];
     let ttsPrompterTimer = null;
-    let ttsPrompterRate = 1.4;
+    let ttsPrompterRate = 1.2;
     let ttsMeasuredMsPerUnit = 178; // 한국어 1음절 기준(rate=1.0) 초기 추정치(ms), 실제 발화 시간에 맞춰 자동 보정
     const TTS_ESTIMATE_DEFAULT_MS = 178;
     const TTS_ESTIMATE_CALIBRATION_TARGET = 4; // 초반 4줄 측정 후 예상 시간 기준값 고정
@@ -1315,7 +1314,7 @@
     let ttsLinePausedAccumMs = 0;
     let ttsLinePauseStart = 0;
     let ttsLineTotalUnits = 0;
-    let ttsLineRateUsed = 1.4;
+    let ttsLineRateUsed = 1.2;
     let ttsBoundaryTargetIdx = -1;
 
     let parsedSlideList = [];
@@ -3660,9 +3659,9 @@
 
     function getActiveReadingTimingProfile() {
       const speedSelect = document.getElementById("prompterSpeedSelect");
-      const selectedMs = speedSelect ? (parseInt(speedSelect.value, 10) || 80) : (prompterStepMs || 80);
+      const selectedMs = speedSelect ? (parseInt(speedSelect.value, 10) || 95) : (prompterStepMs || 95);
       const selectedRate = getTTSRateForPrompterSpeed(selectedMs);
-      const speedNameMap = { 115: "느림", 80: "보통", 60: "빠름", 45: "매우빠름" };
+      const speedNameMap = { 115: "느림", 95: "보통", 80: "빠름" };
       const speedName = speedNameMap[selectedMs] || "보통";
 
       if (isPrompterActive) {
@@ -3715,7 +3714,7 @@
     function estimateSlideDurationMs(metric, profile) {
       if (!metric) return 0;
       if (profile.mode === "prompter") {
-        const stepMs = profile.stepMs || 80;
+        const stepMs = profile.stepMs || 95;
         const spaceDelay = Math.max(20, Math.round(stepMs * 0.45));
         const punctDelay = Math.round(stepMs * 2.2);
         const lineOverhead = 120 + Math.max(180, Math.round(stepMs * 2.6));
@@ -3726,7 +3725,7 @@
           metric.prompterLines * lineOverhead
         );
       }
-      const rate = Math.max(0.5, profile.rate || 1.4);
+      const rate = Math.max(0.5, profile.rate || 1.2);
       const baseMsPerUnit = ttsEstimateMsPerUnit || TTS_ESTIMATE_DEFAULT_MS;
       const speechMs = (metric.ttsUnits * baseMsPerUnit) / rate;
       const overheadMs = metric.ttsLines * 85 + (metric.ttsLines > 0 ? 420 : 0);
@@ -4362,7 +4361,7 @@
 
       const speedSelect = document.getElementById("prompterSpeedSelect");
       if (speedSelect) {
-        prompterStepMs = parseInt(speedSelect.value, 10) || 80;
+        prompterStepMs = parseInt(speedSelect.value, 10) || 95;
       }
 
       updatePrompterUI();
@@ -4392,11 +4391,10 @@
     }
 
     function getTTSRateForPrompterSpeed(msVal) {
-      const val = parseInt(msVal, 10) || 80;
+      const val = parseInt(msVal, 10) || 95;
       if (val >= 105) return 1.0;  // 느림 (1.0x)
-      if (val >= 70) return 1.4;   // 보통 (1.4x)
-      if (val >= 52) return 1.7;   // 빠름 (1.7x)
-      return 2.0;                  // 매우빠름 (2.0x)
+      if (val >= 88) return 1.2;   // 보통 (1.2x)
+      return 1.4;                  // 빠름 (1.4x)
     }
 
     function handlePrompterBannerPauseClick() {
@@ -4853,7 +4851,7 @@
 
       const speedSelect = document.getElementById("prompterSpeedSelect");
       if (speedSelect) {
-        prompterStepMs = parseInt(speedSelect.value, 10) || 80;
+        prompterStepMs = parseInt(speedSelect.value, 10) || 95;
       }
       ttsPrompterRate = getTTSRateForPrompterSpeed(prompterStepMs);
 
@@ -6561,7 +6559,7 @@
 
       const utter = new SpeechSynthesisUtterance(sampleText);
       utter.lang = lang;
-      utter.rate = ttsPrompterRate || 1.4;
+      utter.rate = ttsPrompterRate || 1.2;
       utter.pitch = previewPitch;
 
       if (lang === "ko-KR") {
@@ -6607,7 +6605,7 @@
     let segStartOffset = 0;
     let segLastBoundaryCharIndex = 0;
     let segStartSpanIndex = 0;
-    let ttsRateUsedForSeg = 1.25;
+    let ttsRateUsedForSeg = 1.2;
     let pendingNextSlideAutoRead = false;
     let pendingNextSlideIncludeTitle = false;
     let slideAdvanceTimer = null;
@@ -10623,7 +10621,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v22";
+    const APP_VERSION = "v23";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
