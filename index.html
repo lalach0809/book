@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v24)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v25)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -693,8 +693,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v24">
-        v24
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v25">
+        v25
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -3915,7 +3915,7 @@
     }
 
 
-    function renderSlideViewer() {
+    function renderSlideViewer(options = {}) {
       if (!selectedLeafNode) return;
 
       const node = selectedLeafNode;
@@ -4130,14 +4130,17 @@
           ? `<textarea id="ghostOverlayInputA" class="ghost-hidden-input" rows="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><textarea id="ghostOverlayInputB" class="ghost-hidden-input" rows="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>`
           : "";
         const transcribeWrapperCls = isRecallTranscriptionEnabled() ? " recall-transcribe-active" : "";
+        const preserveScroll = Boolean(options && options.preserveScroll && isAndroidDevice());
         contentElem.innerHTML = `<div id="slideBodyWrapper" class="relative min-h-full${transcribeWrapperCls}">${renderedBodyHtml}${completeButtonHtml}<div class='h-14 sm:h-16'></div>${ghostInputsHtml}<canvas id="slideInkCanvas" class="slide-ink-canvas"></canvas></div>`;
-        contentElem.scrollTop = 0;
+        if (!preserveScroll) {
+          contentElem.scrollTop = 0;
+        }
         lastScrolledPrimaryAnchor = null;
         initSlideInkCanvas();
         updateSlideImageButtonUI();
         postRenderStudyModes();
 
-        if (stackMode && currentSlideIdx > 0) {
+        if (!preserveScroll && stackMode && currentSlideIdx > 0) {
           const targetSec = contentElem.querySelector(`.stacked-slide-section[data-stack-slide-idx="${currentSlideIdx}"]`);
           if (targetSec) {
             requestAnimationFrame(() => {
@@ -8452,6 +8455,61 @@
       toggleAccordionGroup(groupId, e);
     }
 
+    function isAndroidDevice() {
+      const ua = navigator.userAgent || "";
+      const platform = (navigator.userAgentData && navigator.userAgentData.platform) || "";
+      if (/Android/i.test(ua) || /Android/i.test(platform)) return true;
+      const isLinuxTouch = /Linux/i.test(ua) && !/Windows|Macintosh|CrOS/i.test(ua) && (navigator.maxTouchPoints > 0);
+      const isCoarsePointer = Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+      return isLinuxTouch && isCoarsePointer;
+    }
+
+    function blurGhostInputs() {
+      ["ghostOverlayInputA", "ghostOverlayInputB"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          try {
+            if (document.activeElement === el) el.blur();
+          } catch (e) {}
+        }
+      });
+    }
+
+    function restoreAndroidAccordionAnchorScroll(container, effectiveId, prevAnchorRelTop, prevScroll, expandedNow) {
+      if (!container) return;
+      const newAnchorEl = container.querySelector(`[data-accordion-group="${effectiveId}"]`);
+      if (newAnchorEl && prevAnchorRelTop !== null) {
+        const cRect = container.getBoundingClientRect();
+        const newElTopInScroll = (newAnchorEl.getBoundingClientRect().top - cRect.top) + container.scrollTop;
+        const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        const clampedRelTop = Math.max(8, Math.min(prevAnchorRelTop, Math.max(8, container.clientHeight - 48)));
+        const targetScrollTop = Math.max(0, Math.min(maxScrollTop, newElTopInScroll - clampedRelTop));
+        container.scrollTop = targetScrollTop;
+
+        if (expandedNow) {
+          const childrenEl = newAnchorEl.querySelector(":scope > .accordion-recall-children");
+          if (childrenEl && !childrenEl.classList.contains("hidden")) {
+            const updatedCRect = container.getBoundingClientRect();
+            const headerRect = newAnchorEl.getBoundingClientRect();
+            const childrenRect = childrenEl.getBoundingClientRect();
+            const visibleBelowHeader = updatedCRect.bottom - childrenRect.top;
+            const desiredVisible = Math.min(childrenRect.height + 16, Math.round(container.clientHeight * 0.45));
+            if (visibleBelowHeader < desiredVisible) {
+              const neededScroll = desiredVisible - visibleBelowHeader;
+              const maxScrollKeepingHeader = Math.max(0, headerRect.top - updatedCRect.top - 12);
+              const adjust = Math.min(neededScroll, maxScrollKeepingHeader);
+              if (adjust > 4) {
+                container.scrollTop = Math.max(0, Math.min(maxScrollTop, targetScrollTop + adjust));
+              }
+            }
+          }
+        }
+      } else {
+        const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+        container.scrollTop = Math.max(0, Math.min(maxScrollTop, prevScroll));
+      }
+    }
+
     function toggleAccordionGroup(groupId, e = null) {
       if (e) e.stopPropagation();
       const container = document.getElementById("slideContent");
@@ -8459,6 +8517,16 @@
 
       const collapsedAncestorId = getHighestCollapsedAncestorId(groupId);
       const effectiveId = collapsedAncestorId !== null ? collapsedAncestorId : groupId;
+
+      const isAndroid = isAndroidDevice();
+      let prevAnchorRelTop = null;
+      if (isAndroid && container) {
+        blurGhostInputs();
+        const anchorEl = container.querySelector(`[data-accordion-group="${effectiveId}"]`);
+        if (anchorEl) {
+          prevAnchorRelTop = anchorEl.getBoundingClientRect().top - container.getBoundingClientRect().top;
+        }
+      }
 
       let expandedNow = false;
       if (accordionExpandedSet.has(effectiveId)) {
@@ -8470,6 +8538,18 @@
       } else {
         accordionExpandedSet.add(effectiveId);
         expandedNow = true;
+      }
+
+      if (isAndroid) {
+        renderSlideViewer({ preserveScroll: true });
+        if (isRecallTranscriptionEnabled() && expandedNow) {
+          const childIdx = findFirstIncompleteTranscribeIdxInGroup(effectiveId);
+          if (childIdx !== -1) {
+            activateTranscriptionTarget(childIdx, null, 0, true, "", { userInitiated: false });
+          }
+        }
+        restoreAndroidAccordionAnchorScroll(container, effectiveId, prevAnchorRelTop, prevScroll, expandedNow);
+        return;
       }
 
       renderSlideViewer();
@@ -8493,7 +8573,42 @@
       const collapsedAncestorId = getHighestCollapsedAncestorId(groupId);
       const effectiveId = collapsedAncestorId !== null ? collapsedAncestorId : groupId;
 
+      const isAndroid = isAndroidDevice();
+      let prevAnchorRelTop = null;
+      let wasAnchorOnScreen = false;
+      if (isAndroid && container) {
+        blurGhostInputs();
+        const anchorEl = container.querySelector(`[data-accordion-group="${effectiveId}"]`);
+        if (anchorEl) {
+          const cRect = container.getBoundingClientRect();
+          const aRect = anchorEl.getBoundingClientRect();
+          prevAnchorRelTop = aRect.top - cRect.top;
+          wasAnchorOnScreen = (aRect.top >= cRect.top - 8) && (aRect.top <= cRect.bottom - 24);
+        }
+      }
+
       accordionExpandedSet.add(effectiveId);
+
+      if (isAndroid) {
+        renderSlideViewer({ preserveScroll: true });
+        if (isRecallTranscriptionEnabled()) {
+          const childIdx = findFirstIncompleteTranscribeIdxInGroup(effectiveId);
+          if (childIdx !== -1) {
+            activateTranscriptionTarget(childIdx, null, 0, false, "", { userInitiated: false });
+          }
+        }
+        if (container) {
+          if (wasAnchorOnScreen && prevAnchorRelTop !== null) {
+            restoreAndroidAccordionAnchorScroll(container, effectiveId, prevAnchorRelTop, prevScroll, true);
+          } else {
+            container.scrollTop = prevScroll;
+            const grpEl = container.querySelector(`[data-accordion-group="${effectiveId}"]`);
+            if (grpEl) scrollSlideElementByPrimaryBullet(grpEl, true);
+          }
+        }
+        return;
+      }
+
       renderSlideViewer();
       if (container) {
         container.scrollTop = prevScroll;
@@ -8536,11 +8651,41 @@
       const container = document.getElementById("slideContent");
       const prevScroll = container ? container.scrollTop : 0;
 
+      const isAndroid = isAndroidDevice();
+      let anchorGroupId = null;
+      let prevAnchorRelTop = null;
+
+      if (isAndroid && container) {
+        blurGhostInputs();
+        const cRect = container.getBoundingClientRect();
+        const groups = container.querySelectorAll("[data-accordion-group]");
+        for (const el of groups) {
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.bottom > cRect.top + 4) {
+            anchorGroupId = el.getAttribute("data-accordion-group");
+            prevAnchorRelTop = r.top - cRect.top;
+            break;
+          }
+        }
+      }
+
       if (accordionExpandedSet.size >= total) {
         accordionExpandedSet = new Set();
       } else {
         accordionExpandedSet = new Set(currentSlideAccordionGroups.map(g => g.id));
       }
+
+      if (isAndroid) {
+        renderSlideViewer({ preserveScroll: true });
+        if (anchorGroupId !== null) {
+          restoreAndroidAccordionAnchorScroll(container, anchorGroupId, prevAnchorRelTop, prevScroll, false);
+        } else if (container) {
+          const maxScrollTop = Math.max(0, container.scrollHeight - container.clientHeight);
+          container.scrollTop = Math.max(0, Math.min(maxScrollTop, prevScroll));
+        }
+        return;
+      }
+
       renderSlideViewer();
       if (container) container.scrollTop = prevScroll;
     }
@@ -8785,8 +8930,11 @@
       activeInput.style.height = `${Math.max(24, Math.round(boxRect.height))}px`;
     }
 
-    function focusActiveGhostInput(scrollIntoViewIfNeeded = true) {
+    function focusActiveGhostInput(scrollIntoViewIfNeeded = true, options = {}) {
       positionActiveGhostInputOverBox();
+      if (isAndroidDevice() && !(options && options.userInitiated)) {
+        return;
+      }
       const target = currentSlideTranscribeTargets[activeTranscribeIdx];
       const activeInput = getActiveGhostInputElement();
       const boxEl = document.getElementById(`ghostBox_${activeTranscribeIdx}`);
@@ -9007,7 +9155,7 @@
         renderSingleGhostTargetSpans(targetIdx);
       }
       renderStudyModeBanner();
-      focusActiveGhostInput(true);
+      focusActiveGhostInput(true, { userInitiated: true });
     }
 
     function moveTranscriptionCursorByArrow(direction, opts = {}) {
@@ -9042,7 +9190,7 @@
             leakedChar: opts.leakedChar || ""
           });
         } else {
-          focusActiveGhostInput(true);
+          focusActiveGhostInput(true, { userInitiated: true });
         }
         return;
       }
@@ -9062,7 +9210,7 @@
             leakedChar: opts.leakedChar || ""
           });
         } else {
-          focusActiveGhostInput(true);
+          focusActiveGhostInput(true, { userInitiated: true });
         }
         return;
       }
@@ -9133,7 +9281,7 @@
               leakedChar: opts.leakedChar || ""
             });
           } else {
-            focusActiveGhostInput(true);
+            focusActiveGhostInput(true, { userInitiated: true });
           }
           return;
         }
@@ -9188,7 +9336,7 @@
               leakedChar: opts.leakedChar || ""
             });
           } else {
-            focusActiveGhostInput(true);
+            focusActiveGhostInput(true, { userInitiated: true });
           }
         }
       }
@@ -9240,7 +9388,7 @@
         transcribeProgressMap[tIdx] = prog;
         transcribePreferredCaretX = null;
         renderSingleGhostTargetSpans(tIdx);
-        focusActiveGhostInput(true);
+        focusActiveGhostInput(true, { userInitiated: true });
       } else {
         const visList = getVisibleTranscribeTargetIndices();
         const visPos = visList.indexOf(tIdx);
@@ -9270,7 +9418,7 @@
       }
       transcribePreferredCaretX = null;
       renderSingleGhostTargetSpans(tIdx);
-      focusActiveGhostInput(true);
+      focusActiveGhostInput(true, { userInitiated: true });
     }
 
     function armSlotFreshInputGuard(slotName, targetIdx, leakedChar = "") {
@@ -9339,13 +9487,13 @@
           }
           armSlotFreshInputGuard(nextSlot, nextDocIdx, leakedChar);
           expandAccordionAncestorsForTarget(nextTarget);
-          renderSlideViewer();
+          renderSlideViewer(isAndroidDevice() ? { preserveScroll: true } : {});
           if (container) container.scrollTop = prevScroll;
-          focusActiveGhostInput(true);
+          focusActiveGhostInput(true, { userInitiated: true });
           return;
         }
-        activateTranscriptionTarget(nextDocIdx, null, 0, false, leakedChar);
-        focusActiveGhostInput(true);
+        activateTranscriptionTarget(nextDocIdx, null, 0, false, leakedChar, { userInitiated: true });
+        focusActiveGhostInput(true, { userInitiated: true });
         return;
       }
 
@@ -9588,8 +9736,8 @@
           if (e.shiftKey) {
             for (let p = activeTranscribeIdx - 1; p >= 0; p--) {
               if (currentSlideTranscribeTargets[p] && currentSlideTranscribeTargets[p].isVisible) {
-                activateTranscriptionTarget(p, null, 0, false);
-                focusActiveGhostInput(true);
+                activateTranscriptionTarget(p, null, 0, false, "", { userInitiated: true });
+                focusActiveGhostInput(true, { userInitiated: true });
                 break;
               }
             }
@@ -9745,7 +9893,7 @@
       if (!isRecallTranscriptionEnabled()) return;
       const target = currentSlideTranscribeTargets[tIdx];
       if (!target || !target.isVisible) return;
-      activateTranscriptionTarget(tIdx, null, charIdx, true);
+      activateTranscriptionTarget(tIdx, null, charIdx, true, "", { userInitiated: true });
     }
 
     function onGhostBoxClick(e, tIdx) {
@@ -9756,13 +9904,13 @@
 
       const prog = transcribeProgressMap[tIdx];
       if (tIdx === activeTranscribeIdx && !(prog && prog.completed) && !isCurrentSlideTranscribeFinished) {
-        focusActiveGhostInput(false);
+        focusActiveGhostInput(false, { userInitiated: true });
         return;
       }
-      activateTranscriptionTarget(tIdx, null, 0, true);
+      activateTranscriptionTarget(tIdx, null, 0, true, "", { userInitiated: true });
     }
 
-    function activateTranscriptionTarget(tIdx, e = null, charOffset = 0, updateStartAnchor = false, leakedChar = "") {
+    function activateTranscriptionTarget(tIdx, e = null, charOffset = 0, updateStartAnchor = false, leakedChar = "", focusOptions = {}) {
       if (e) e.stopPropagation();
       if (!isRecallTranscriptionEnabled()) return;
       const target = currentSlideTranscribeTargets[tIdx];
@@ -9843,7 +9991,7 @@
 
       renderAllGhostTargetSpans();
       renderStudyModeBanner();
-      focusActiveGhostInput(false);
+      focusActiveGhostInput(false, focusOptions);
     }
 
     function initGhostTranscriptionOnSlide() {
@@ -10244,7 +10392,7 @@
           if (e.code === "Space" && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             if (!isSlideAllTranscribeCompleted()) {
-              focusActiveGhostInput(true);
+              focusActiveGhostInput(true, { userInitiated: true });
               const activeIn = getActiveGhostInputElement();
               if (activeIn) {
                 activeIn.value = (activeIn.value || "") + " ";
@@ -10254,7 +10402,7 @@
             return;
           }
           if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
-            focusActiveGhostInput(true);
+            focusActiveGhostInput(true, { userInitiated: true });
           }
         }
       }
@@ -10854,7 +11002,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v24";
+    const APP_VERSION = "v25";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
@@ -12092,6 +12240,13 @@
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", () => {
         if (isRecallTranscriptionEnabled() && !isSlideAllTranscribeCompleted()) {
+          if (isAndroidDevice()) {
+            const activeEl = document.activeElement;
+            if (activeEl && (activeEl.id === "ghostOverlayInputA" || activeEl.id === "ghostOverlayInputB")) {
+              requestAnimationFrame(() => focusActiveGhostInput(true, { userInitiated: true }));
+            }
+            return;
+          }
           requestAnimationFrame(() => focusActiveGhostInput(true));
         }
       });
