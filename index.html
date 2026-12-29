@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v21)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v22)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -644,8 +644,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v21">
-        v21
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v22">
+        v22
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -7327,6 +7327,8 @@
     let isGhostIMEComposing = false;
     let lastEnterAdvanceTs = 0;
     let pendingEnterAdvance = null;
+    let pendingArrowMove = null;
+    let transcribePreferredCaretX = null;
     let slotFreshInputGuard = null;
     let lastStudySlideKey = "";
 
@@ -8074,7 +8076,7 @@
       const prog = transcribeProgressMap[tIdx];
       const offset = (prog && typeof prog.startOffset === "number") ? prog.startOffset : 0;
       const chars = Array.from(target.text);
-      const safeOffset = Math.max(0, Math.min(offset, Math.max(0, chars.length - 1)));
+      const safeOffset = Math.max(0, Math.min(offset, chars.length));
       return chars.slice(safeOffset).join("");
     }
 
@@ -8322,8 +8324,17 @@
       pendingEnterAdvance = null;
     }
 
+    function clearPendingArrowMove() {
+      if (pendingArrowMove && pendingArrowMove.timer) {
+        clearTimeout(pendingArrowMove.timer);
+      }
+      pendingArrowMove = null;
+    }
+
     function resetTranscriptionSlideProgress(shouldReRender = false) {
       clearPendingEnterAdvance();
+      clearPendingArrowMove();
+      transcribePreferredCaretX = null;
       slotFreshInputGuard = null;
       transcribeProgressMap = {};
       transcribeStartAnchorIdx = 0;
@@ -8440,42 +8451,51 @@
       const renderEl = document.getElementById(`ghostRender_${tId}`);
       if (!target || !boxEl || !renderEl) return;
 
-      const prog = transcribeProgressMap[tId] || { typed: "", startOffset: 0, completed: false };
+      const prog = transcribeProgressMap[tId] || { typed: "", startOffset: 0, completed: false, savedChars: {} };
       const isDone = Boolean(prog.completed);
-      const isActive = (!isDone && target.isVisible && tId === activeTranscribeIdx && !isCurrentSlideTranscribeFinished);
+      const isActive = (target.isVisible && tId === activeTranscribeIdx && !isCurrentSlideTranscribeFinished);
+      const savedChars = prog.savedChars || {};
 
       boxEl.classList.toggle("ghost-target-active", isActive);
       boxEl.classList.toggle("ghost-target-done", isDone);
 
       const targetChars = Array.from(target.text);
-      const startOff = Math.max(0, Math.min(prog.startOffset || 0, Math.max(0, targetChars.length - 1)));
-      const effectiveTargetChars = targetChars.slice(startOff);
+      const startOff = Math.max(0, Math.min(prog.startOffset || 0, targetChars.length));
       const typedChars = Array.from(prog.typed || "");
+      const caretAbsIdx = startOff + typedChars.length;
 
       let spansHtml = "";
+      let caretPlacedOnComposing = false;
 
       for (let i = 0; i < targetChars.length; i++) {
         const gCh = targetChars[i];
         const clickAttr = `data-char-idx="${i}" onclick="onGhostCharClick(event, ${tId}, ${i})"`;
-
-        if (i < startOff) {
-          spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-skipped" ${clickAttr}>${escapeHtml(gCh)}</span>`;
-          continue;
-        }
-
         const relIdx = i - startOff;
-        const caretClass = (isActive && relIdx === typedChars.length) ? " ghost-caret" : "";
+        const inActiveTyped = (relIdx >= 0 && relIdx < typedChars.length);
+        const hasSaved = Object.prototype.hasOwnProperty.call(savedChars, i);
+        const caretClass = (isActive && i === caretAbsIdx && !caretPlacedOnComposing) ? " ghost-caret" : "";
 
-        if (relIdx < typedChars.length) {
+        if (inActiveTyped) {
           const uCh = typedChars[relIdx];
           if (isSpaceSkippedChar(uCh, gCh)) {
             spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-skipped${caretClass}" ${clickAttr}>${escapeHtml(gCh)}</span>`;
-          } else if (isDone || isCharEquivalentForTyping(uCh, gCh)) {
+          } else if (isCharEquivalentForTyping(uCh, gCh)) {
             spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-correct${caretClass}" ${clickAttr}>${escapeHtml(gCh)}</span>`;
           } else if (relIdx === typedChars.length - 1 && isActive && isHangulComposingPrefix(uCh, gCh, targetChars[i + 1] || "")) {
+            caretPlacedOnComposing = true;
             spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-composing ghost-caret" ${clickAttr}>${escapeHtml(uCh)}</span>`;
           } else {
             const displayWrong = /\s/.test(uCh) ? gCh : uCh;
+            spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-wrong${caretClass}" ${clickAttr}>${escapeHtml(displayWrong)}</span>`;
+          }
+        } else if (hasSaved) {
+          const sCh = savedChars[i];
+          if (isSpaceSkippedChar(sCh, gCh)) {
+            spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-skipped${caretClass}" ${clickAttr}>${escapeHtml(gCh)}</span>`;
+          } else if (isCharEquivalentForTyping(sCh, gCh)) {
+            spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-correct${caretClass}" ${clickAttr}>${escapeHtml(gCh)}</span>`;
+          } else {
+            const displayWrong = /\s/.test(sCh) ? gCh : sCh;
             spansHtml += `<span class="ghost-ch ghost-ch-clickable ghost-ch-wrong${caretClass}" ${clickAttr}>${escapeHtml(displayWrong)}</span>`;
           }
         } else {
@@ -8483,7 +8503,7 @@
         }
       }
 
-      if (isActive && typedChars.length >= effectiveTargetChars.length) {
+      if (isActive && caretAbsIdx >= targetChars.length && !caretPlacedOnComposing) {
         spansHtml += `<span class="ghost-caret-end"></span>`;
       }
 
@@ -8516,11 +8536,10 @@
       if (!activeInput) return;
 
       const target = currentSlideTranscribeTargets[activeTranscribeIdx];
-      const prog = transcribeProgressMap[activeTranscribeIdx];
       const boxEl = document.getElementById(`ghostBox_${activeTranscribeIdx}`);
       const wrapper = document.getElementById("slideBodyWrapper");
 
-      if (!target || !target.isVisible || (prog && prog.completed) || isCurrentSlideTranscribeFinished || !boxEl || !wrapper) {
+      if (!target || !target.isVisible || isCurrentSlideTranscribeFinished || !boxEl || !wrapper) {
         return;
       }
 
@@ -8552,13 +8571,475 @@
         const container = document.getElementById("slideContent");
         if (container) {
           const cRect = container.getBoundingClientRect();
-          const bRect = boxEl.getBoundingClientRect();
-          if (bRect.top < cRect.top + 18 || bRect.bottom > cRect.bottom - 42) {
-            const targetTop = (bRect.top - cRect.top) + container.scrollTop - Math.round(container.clientHeight * 0.30);
+          const caretEl = boxEl.querySelector(".ghost-caret, .ghost-caret-end");
+          const caretRect = caretEl ? caretEl.getBoundingClientRect() : null;
+          const bRect = (caretRect && caretRect.height > 0) ? caretRect : boxEl.getBoundingClientRect();
+          if (bRect.top < cRect.top + 22) {
+            const targetTop = (bRect.top - cRect.top) + container.scrollTop - Math.round(container.clientHeight * 0.25);
+            container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+          } else if (bRect.bottom > cRect.bottom - 44) {
+            const targetTop = (bRect.bottom - cRect.bottom) + container.scrollTop + Math.round(container.clientHeight * 0.25);
             container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
           }
         }
       }
+    }
+
+    function getArrowDirectionFromEvent(e) {
+      if (!e) return null;
+      if (e.key === "ArrowUp" || e.code === "ArrowUp") return "ArrowUp";
+      if (e.key === "ArrowDown" || e.code === "ArrowDown") return "ArrowDown";
+      if (e.key === "ArrowLeft" || e.code === "ArrowLeft") return "ArrowLeft";
+      if (e.key === "ArrowRight" || e.code === "ArrowRight") return "ArrowRight";
+      return null;
+    }
+
+    function getVisibleTranscribeTargetIndices() {
+      const list = [];
+      for (let i = 0; i < currentSlideTranscribeTargets.length; i++) {
+        const t = currentSlideTranscribeTargets[i];
+        if (t && t.isVisible) list.push(i);
+      }
+      return list;
+    }
+
+    function getCurrentCursorPosOnTarget(tIdx) {
+      const target = currentSlideTranscribeTargets[tIdx];
+      if (!target) return 0;
+      const len = Array.from(target.text).length;
+      const prog = transcribeProgressMap[tIdx];
+      if (!prog) return 0;
+      const startOff = Math.max(0, Math.min(prog.startOffset || 0, len));
+      const typedLen = Array.from(prog.typed || "").length;
+      return Math.min(len, startOff + typedLen);
+    }
+
+    function commitTypedToSavedChars(tIdx) {
+      const target = currentSlideTranscribeTargets[tIdx];
+      if (!target) return;
+      const prog = transcribeProgressMap[tIdx];
+      if (!prog) return;
+      const targetLen = Array.from(target.text).length;
+      const saved = { ...(prog.savedChars || {}) };
+      const typedArr = Array.from(prog.typed || "");
+      const startOff = Math.max(0, Math.min(prog.startOffset || 0, targetLen));
+      for (let k = 0; k < typedArr.length; k++) {
+        const absIdx = startOff + k;
+        if (absIdx >= 0 && absIdx < targetLen) {
+          saved[absIdx] = typedArr[k];
+        }
+      }
+      prog.savedChars = saved;
+      prog.startOffset = Math.min(targetLen, startOff + typedArr.length);
+      prog.typed = "";
+    }
+
+    function getVisualLinesForTarget(tId) {
+      const renderEl = document.getElementById(`ghostRender_${tId}`);
+      if (!renderEl) return [];
+      const spans = Array.from(renderEl.querySelectorAll(".ghost-ch[data-char-idx]"));
+      if (spans.length === 0) return [];
+
+      const positions = [];
+      for (let i = 0; i < spans.length; i++) {
+        const r = spans[i].getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        positions.push({
+          charIdx: i,
+          x: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom,
+          cy: (r.top + r.bottom) / 2,
+          height: r.height || 16
+        });
+      }
+      if (positions.length === 0) return [];
+
+      const last = positions[positions.length - 1];
+      positions.push({
+        charIdx: spans.length,
+        x: last.right,
+        right: last.right,
+        top: last.top,
+        bottom: last.bottom,
+        cy: last.cy,
+        height: last.height
+      });
+
+      const visualLines = [];
+      for (const pos of positions) {
+        let matchedLine = null;
+        for (let li = visualLines.length - 1; li >= 0; li--) {
+          const vl = visualLines[li];
+          const tol = Math.max(6, Math.min(vl.height, pos.height) * 0.55);
+          if (Math.abs(pos.cy - vl.cy) <= tol) {
+            matchedLine = vl;
+            break;
+          }
+        }
+        if (matchedLine) {
+          matchedLine.positions.push(pos);
+        } else {
+          visualLines.push({
+            cy: pos.cy,
+            top: pos.top,
+            bottom: pos.bottom,
+            height: pos.height,
+            positions: [pos]
+          });
+        }
+      }
+      visualLines.sort((a, b) => a.cy - b.cy);
+      return visualLines;
+    }
+
+    function pickClosestPosOnVisualLine(visualLine, desiredX) {
+      if (!visualLine || !visualLine.positions || visualLine.positions.length === 0) return null;
+      let best = visualLine.positions[0];
+      let bestDist = Math.abs(best.x - desiredX);
+      for (let i = 1; i < visualLine.positions.length; i++) {
+        const p = visualLine.positions[i];
+        const dist = Math.abs(p.x - desiredX);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = p;
+        }
+      }
+      return best;
+    }
+
+    function moveTranscriptionCursorTo(targetIdx, charPos, options = {}) {
+      if (!isRecallTranscriptionEnabled()) return;
+      const target = currentSlideTranscribeTargets[targetIdx];
+      if (!target || !target.isVisible) return;
+
+      clearPendingEnterAdvance();
+      clearPendingArrowMove();
+
+      const wasFinished = isCurrentSlideTranscribeFinished;
+      const prevIdx = activeTranscribeIdx;
+
+      commitTypedToSavedChars(prevIdx);
+      if (targetIdx !== prevIdx) {
+        commitTypedToSavedChars(targetIdx);
+      }
+
+      isCurrentSlideTranscribeFinished = false;
+
+      const targetLen = Array.from(target.text).length;
+      const clampedPos = Math.max(0, Math.min(Number(charPos) || 0, targetLen));
+
+      const prevEntry = transcribeProgressMap[targetIdx];
+      transcribeProgressMap[targetIdx] = {
+        typed: "",
+        startOffset: clampedPos,
+        completed: Boolean(prevEntry && prevEntry.completed),
+        savedChars: prevEntry && prevEntry.savedChars ? { ...prevEntry.savedChars } : {}
+      };
+
+      if (!options.preservePreferredX) {
+        transcribePreferredCaretX = null;
+      }
+
+      const prevInput = getActiveGhostInputElement();
+      const shouldSwapSlot = Boolean(options.swapSlot || targetIdx !== prevIdx || isGhostIMEComposing);
+
+      activeTranscribeIdx = targetIdx;
+
+      if (shouldSwapSlot) {
+        activeGhostInputSlot = (activeGhostInputSlot === "A") ? "B" : "A";
+        isGhostIMEComposing = false;
+        if (prevInput) {
+          try { prevInput.blur(); } catch (err) {}
+          prevInput.value = "";
+        }
+        const nextInput = getActiveGhostInputElement();
+        if (nextInput) nextInput.value = "";
+
+        if (options.leakedChar) {
+          armSlotFreshInputGuard(activeGhostInputSlot, targetIdx, options.leakedChar);
+        } else {
+          slotFreshInputGuard = null;
+        }
+      } else {
+        if (prevInput) prevInput.value = "";
+        slotFreshInputGuard = null;
+      }
+
+      if (wasFinished) {
+        renderAllGhostTargetSpans();
+      } else {
+        if (prevIdx !== targetIdx) {
+          renderSingleGhostTargetSpans(prevIdx);
+        }
+        renderSingleGhostTargetSpans(targetIdx);
+      }
+      renderStudyModeBanner();
+      focusActiveGhostInput(true);
+    }
+
+    function moveTranscriptionCursorByArrow(direction, opts = {}) {
+      if (!isRecallTranscriptionEnabled() || currentSlideTranscribeTargets.length === 0) return;
+      const visList = getVisibleTranscribeTargetIndices();
+      if (visList.length === 0) return;
+
+      let tIdx = activeTranscribeIdx;
+      if (!currentSlideTranscribeTargets[tIdx] || !currentSlideTranscribeTargets[tIdx].isVisible) {
+        tIdx = visList[0];
+        moveTranscriptionCursorTo(tIdx, 0, { swapSlot: true, leakedChar: opts.leakedChar || "" });
+        return;
+      }
+
+      const visPos = visList.indexOf(tIdx);
+      const targetLen = Array.from(currentSlideTranscribeTargets[tIdx].text).length;
+      const curPos = getCurrentCursorPosOnTarget(tIdx);
+
+      if (direction === "ArrowLeft") {
+        if (curPos > 0) {
+          moveTranscriptionCursorTo(tIdx, curPos - 1, {
+            preservePreferredX: false,
+            swapSlot: Boolean(opts.swapSlot),
+            leakedChar: opts.leakedChar || ""
+          });
+        } else if (visPos > 0) {
+          const prevIdx = visList[visPos - 1];
+          const prevLen = Array.from(currentSlideTranscribeTargets[prevIdx].text).length;
+          moveTranscriptionCursorTo(prevIdx, prevLen, {
+            preservePreferredX: false,
+            swapSlot: true,
+            leakedChar: opts.leakedChar || ""
+          });
+        } else {
+          focusActiveGhostInput(true);
+        }
+        return;
+      }
+
+      if (direction === "ArrowRight") {
+        if (curPos < targetLen) {
+          moveTranscriptionCursorTo(tIdx, curPos + 1, {
+            preservePreferredX: false,
+            swapSlot: Boolean(opts.swapSlot),
+            leakedChar: opts.leakedChar || ""
+          });
+        } else if (visPos !== -1 && visPos < visList.length - 1) {
+          const nextIdx = visList[visPos + 1];
+          moveTranscriptionCursorTo(nextIdx, 0, {
+            preservePreferredX: false,
+            swapSlot: true,
+            leakedChar: opts.leakedChar || ""
+          });
+        } else {
+          focusActiveGhostInput(true);
+        }
+        return;
+      }
+
+      if (direction === "ArrowDown" || direction === "ArrowUp") {
+        const curVLines = getVisualLinesForTarget(tIdx);
+        let curVLIdx = -1;
+        let curPosObj = null;
+
+        for (let li = 0; li < curVLines.length; li++) {
+          const found = curVLines[li].positions.find(p => p.charIdx === curPos);
+          if (found) {
+            curVLIdx = li;
+            curPosObj = found;
+            break;
+          }
+        }
+        if (curVLIdx === -1 && curVLines.length > 0) {
+          curVLIdx = (curPos >= targetLen) ? (curVLines.length - 1) : 0;
+          const arr = curVLines[curVLIdx].positions;
+          curPosObj = (curPos >= targetLen) ? arr[arr.length - 1] : arr[0];
+        }
+
+        const desiredX = (transcribePreferredCaretX !== null)
+          ? transcribePreferredCaretX
+          : (curPosObj ? curPosObj.x : 0);
+        transcribePreferredCaretX = desiredX;
+
+        if (direction === "ArrowDown") {
+          if (curVLIdx !== -1 && curVLIdx < curVLines.length - 1) {
+            const best = pickClosestPosOnVisualLine(curVLines[curVLIdx + 1], desiredX);
+            if (best) {
+              moveTranscriptionCursorTo(tIdx, best.charIdx, {
+                preservePreferredX: true,
+                swapSlot: Boolean(opts.swapSlot),
+                leakedChar: opts.leakedChar || ""
+              });
+              return;
+            }
+          }
+
+          const curVL = curVLIdx !== -1 ? curVLines[curVLIdx] : null;
+          const yTol = curVL ? Math.max(6, curVL.height * 0.45) : 6;
+          for (let v = visPos + 1; v < visList.length; v++) {
+            const candIdx = visList[v];
+            const candVLines = getVisualLinesForTarget(candIdx);
+            const targetVL = curVL
+              ? candVLines.find(vl => vl.cy > curVL.cy + yTol)
+              : candVLines[0];
+            if (targetVL) {
+              const best = pickClosestPosOnVisualLine(targetVL, desiredX);
+              if (best) {
+                moveTranscriptionCursorTo(candIdx, best.charIdx, {
+                  preservePreferredX: true,
+                  swapSlot: true,
+                  leakedChar: opts.leakedChar || ""
+                });
+                return;
+              }
+            }
+          }
+          if (visPos !== -1 && visPos < visList.length - 1 && !curVL) {
+            const nextIdx = visList[visPos + 1];
+            const nextLen = Array.from(currentSlideTranscribeTargets[nextIdx].text).length;
+            moveTranscriptionCursorTo(nextIdx, Math.min(curPos, nextLen), {
+              preservePreferredX: true,
+              swapSlot: true,
+              leakedChar: opts.leakedChar || ""
+            });
+          } else {
+            focusActiveGhostInput(true);
+          }
+          return;
+        }
+
+        if (direction === "ArrowUp") {
+          if (curVLIdx > 0) {
+            const best = pickClosestPosOnVisualLine(curVLines[curVLIdx - 1], desiredX);
+            if (best) {
+              moveTranscriptionCursorTo(tIdx, best.charIdx, {
+                preservePreferredX: true,
+                swapSlot: Boolean(opts.swapSlot),
+                leakedChar: opts.leakedChar || ""
+              });
+              return;
+            }
+          }
+
+          const curVL = curVLIdx !== -1 ? curVLines[curVLIdx] : null;
+          const yTol = curVL ? Math.max(6, curVL.height * 0.45) : 6;
+          for (let v = visPos - 1; v >= 0; v--) {
+            const candIdx = visList[v];
+            const candVLines = getVisualLinesForTarget(candIdx);
+            let targetVL = null;
+            if (curVL) {
+              for (let li = candVLines.length - 1; li >= 0; li--) {
+                if (candVLines[li].cy < curVL.cy - yTol) {
+                  targetVL = candVLines[li];
+                  break;
+                }
+              }
+            } else if (candVLines.length > 0) {
+              targetVL = candVLines[candVLines.length - 1];
+            }
+            if (targetVL) {
+              const best = pickClosestPosOnVisualLine(targetVL, desiredX);
+              if (best) {
+                moveTranscriptionCursorTo(candIdx, best.charIdx, {
+                  preservePreferredX: true,
+                  swapSlot: true,
+                  leakedChar: opts.leakedChar || ""
+                });
+                return;
+              }
+            }
+          }
+          if (visPos > 0 && !curVL) {
+            const prevIdx = visList[visPos - 1];
+            const prevLen = Array.from(currentSlideTranscribeTargets[prevIdx].text).length;
+            moveTranscriptionCursorTo(prevIdx, Math.min(curPos, prevLen), {
+              preservePreferredX: true,
+              swapSlot: true,
+              leakedChar: opts.leakedChar || ""
+            });
+          } else {
+            focusActiveGhostInput(true);
+          }
+        }
+      }
+    }
+
+    function flushPendingArrowMove(slotName, inputEl) {
+      const pending = pendingArrowMove;
+      if (!pending || pending.slot !== slotName) return;
+      clearPendingArrowMove();
+      isGhostIMEComposing = false;
+
+      const rawVal = (inputEl && inputEl.value) ? inputEl.value : pending.snapVal;
+      const cleanedVal = String(rawVal || "").replace(/[\r\n]+/g, "");
+      const chars = Array.from(cleanedVal);
+      const leakedChar = chars.length > 0 ? chars[chars.length - 1] : "";
+
+      if (transcribeProgressMap[pending.idx]) {
+        transcribeProgressMap[pending.idx].typed = cleanedVal;
+      } else if (cleanedVal) {
+        transcribeProgressMap[pending.idx] = { typed: cleanedVal, startOffset: 0, completed: false, savedChars: {} };
+      }
+
+      if (inputEl) {
+        inputEl.value = "";
+      }
+
+      setTimeout(() => {
+        moveTranscriptionCursorByArrow(pending.direction, { swapSlot: true, leakedChar });
+      }, 0);
+    }
+
+    function handleGhostEmptyBackspace() {
+      if (!isRecallTranscriptionEnabled()) return;
+      const tIdx = activeTranscribeIdx;
+      const target = currentSlideTranscribeTargets[tIdx];
+      if (!target || !target.isVisible) return;
+
+      const curPos = getCurrentCursorPosOnTarget(tIdx);
+      if (curPos > 0) {
+        commitTypedToSavedChars(tIdx);
+        const newPos = curPos - 1;
+        const prog = transcribeProgressMap[tIdx] || { typed: "", startOffset: newPos, completed: false, savedChars: {} };
+        if (prog.savedChars && Object.prototype.hasOwnProperty.call(prog.savedChars, newPos)) {
+          delete prog.savedChars[newPos];
+        }
+        prog.startOffset = newPos;
+        prog.typed = "";
+        prog.completed = false;
+        transcribeProgressMap[tIdx] = prog;
+        transcribePreferredCaretX = null;
+        renderSingleGhostTargetSpans(tIdx);
+        focusActiveGhostInput(true);
+      } else {
+        const visList = getVisibleTranscribeTargetIndices();
+        const visPos = visList.indexOf(tIdx);
+        if (visPos > 0) {
+          const prevIdx = visList[visPos - 1];
+          const prevLen = Array.from(currentSlideTranscribeTargets[prevIdx].text).length;
+          moveTranscriptionCursorTo(prevIdx, prevLen, { swapSlot: true });
+        }
+      }
+    }
+
+    function handleGhostDeleteAtCaret() {
+      if (!isRecallTranscriptionEnabled()) return;
+      const tIdx = activeTranscribeIdx;
+      const target = currentSlideTranscribeTargets[tIdx];
+      if (!target || !target.isVisible) return;
+
+      commitTypedToSavedChars(tIdx);
+      const curPos = getCurrentCursorPosOnTarget(tIdx);
+      const prog = transcribeProgressMap[tIdx];
+      const activeInput = getActiveGhostInputElement();
+      if (activeInput) activeInput.value = "";
+
+      if (prog && prog.savedChars && Object.prototype.hasOwnProperty.call(prog.savedChars, curPos)) {
+        delete prog.savedChars[curPos];
+        prog.completed = false;
+      }
+      transcribePreferredCaretX = null;
+      renderSingleGhostTargetSpans(tIdx);
+      focusActiveGhostInput(true);
     }
 
     function armSlotFreshInputGuard(slotName, targetIdx, leakedChar = "") {
@@ -8623,7 +9104,7 @@
             prevInput.value = "";
           }
           if (!transcribeProgressMap[nextDocIdx] || transcribeProgressMap[nextDocIdx].completed) {
-            transcribeProgressMap[nextDocIdx] = { typed: "", startOffset: 0, completed: false };
+            transcribeProgressMap[nextDocIdx] = { typed: "", startOffset: 0, completed: false, savedChars: {} };
           }
           armSlotFreshInputGuard(nextSlot, nextDocIdx, leakedChar);
           expandAccordionAncestorsForTarget(nextTarget);
@@ -8650,7 +9131,7 @@
     function performEnterAdvanceWithValue(tIdx, rawTypedVal, leakedChar = "") {
       if (!isRecallTranscriptionEnabled() || currentSlideTranscribeTargets.length === 0) return;
 
-      if (isSlideAllTranscribeCompleted()) {
+      if (isCurrentSlideTranscribeFinished && isSlideAllTranscribeCompleted()) {
         navigateSlide(1);
         return;
       }
@@ -8717,7 +9198,7 @@
       if (now - lastEnterAdvanceTs < 80) return;
       lastEnterAdvanceTs = now;
 
-      if (isSlideAllTranscribeCompleted()) {
+      if (isCurrentSlideTranscribeFinished && isSlideAllTranscribeCompleted()) {
         navigateSlide(1);
         return;
       }
@@ -8744,6 +9225,10 @@
           flushPendingEnterAdvance(slotName, inputEl);
           return;
         }
+        if (pendingArrowMove && pendingArrowMove.slot === slotName) {
+          flushPendingArrowMove(slotName, inputEl);
+          return;
+        }
         if (activeGhostInputSlot !== slotName) return;
         isGhostIMEComposing = false;
         handleGhostInputValueChange(slotName);
@@ -8753,13 +9238,14 @@
         if (activeGhostInputSlot !== slotName || !isRecallTranscriptionEnabled()) return;
         if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") {
           e.preventDefault();
-          if (pendingEnterAdvance) return;
+          if (pendingEnterAdvance || pendingArrowMove) return;
           triggerEnterAdvanceOnCurrentTarget(inputEl);
         }
       });
 
       inputEl.addEventListener("input", () => {
         if (pendingEnterAdvance && pendingEnterAdvance.slot === slotName) return;
+        if (pendingArrowMove && pendingArrowMove.slot === slotName) return;
         if (activeGhostInputSlot !== slotName) return;
         handleGhostInputValueChange(slotName);
       });
@@ -8767,12 +9253,73 @@
       inputEl.addEventListener("keydown", (e) => {
         if (activeGhostInputSlot !== slotName || !isRecallTranscriptionEnabled()) return;
 
+        const arrowDir = getArrowDirectionFromEvent(e);
+        if (arrowDir && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          e.stopPropagation();
+
+          if (pendingEnterAdvance || pendingArrowMove) return;
+
+          const isComposingNow = Boolean(isGhostIMEComposing || e.isComposing || e.keyCode === 229);
+          if (isComposingNow) {
+            const snapIdx = activeTranscribeIdx;
+            const snapVal = inputEl.value || "";
+            pendingArrowMove = {
+              idx: snapIdx,
+              slot: slotName,
+              direction: arrowDir,
+              snapVal: snapVal,
+              timer: setTimeout(() => {
+                flushPendingArrowMove(slotName, inputEl);
+              }, 35)
+            };
+            try { inputEl.blur(); } catch (err) {}
+          } else {
+            moveTranscriptionCursorByArrow(arrowDir);
+          }
+          return;
+        }
+
+        if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const isComposingNow = Boolean(isGhostIMEComposing || e.isComposing || e.keyCode === 229);
+          if (!isComposingNow && (inputEl.value || "").length === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleGhostEmptyBackspace();
+            return;
+          }
+        }
+
+        if (e.key === "Delete" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const isComposingNow = Boolean(isGhostIMEComposing || e.isComposing || e.keyCode === 229);
+          if (!isComposingNow) {
+            e.preventDefault();
+            e.stopPropagation();
+            handleGhostDeleteAtCaret();
+            return;
+          }
+        }
+
+        if ((e.key === "Home" || e.key === "End") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const isComposingNow = Boolean(isGhostIMEComposing || e.isComposing || e.keyCode === 229);
+          if (!isComposingNow) {
+            e.preventDefault();
+            e.stopPropagation();
+            const curTarget = currentSlideTranscribeTargets[activeTranscribeIdx];
+            if (curTarget) {
+              const targetLen = Array.from(curTarget.text).length;
+              moveTranscriptionCursorTo(activeTranscribeIdx, e.key === "Home" ? 0 : targetLen);
+            }
+            return;
+          }
+        }
+
         const isEnterPhysical = (e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter");
         if (isEnterPhysical) {
           e.preventDefault();
           e.stopPropagation();
 
-          if (pendingEnterAdvance) return;
+          if (pendingEnterAdvance || pendingArrowMove) return;
 
           if (e.shiftKey) {
             const snapChars = Array.from(String(inputEl.value || ""));
@@ -8843,10 +9390,13 @@
 
     function handleGhostInputValueChange(slotName) {
       if (pendingEnterAdvance && pendingEnterAdvance.slot === slotName) return;
+      if (pendingArrowMove && pendingArrowMove.slot === slotName) return;
       if (!isRecallTranscriptionEnabled() || activeGhostInputSlot !== slotName) return;
       const inputEl = getActiveGhostInputElement();
       const target = currentSlideTranscribeTargets[activeTranscribeIdx];
       if (!inputEl || !target || !target.isVisible) return;
+
+      transcribePreferredCaretX = null;
 
       let val = inputEl.value || "";
       const hadNewline = /[\r\n]/.test(val);
@@ -8855,32 +9405,50 @@
         inputEl.value = val;
       }
 
+      const prevProg = transcribeProgressMap[activeTranscribeIdx] || { typed: "", startOffset: 0, completed: false, savedChars: {} };
+      const preservedSaved = prevProg.savedChars || {};
+
       // 이전 줄에서 Enter/줄전환 직후 유입된 한글 IME 마지막 글자 잔여 입력 차단
       if (isLikelyLeakedIMEInput(slotName, val)) {
         inputEl.value = "";
-        const prevStartOff = (transcribeProgressMap[activeTranscribeIdx] && transcribeProgressMap[activeTranscribeIdx].startOffset) || 0;
         transcribeProgressMap[activeTranscribeIdx] = {
           typed: "",
-          startOffset: prevStartOff,
-          completed: false
+          startOffset: prevProg.startOffset || 0,
+          completed: Boolean(prevProg.completed),
+          savedChars: preservedSaved
         };
         renderSingleGhostTargetSpans(activeTranscribeIdx);
         return;
       }
 
-      const prevProg = transcribeProgressMap[activeTranscribeIdx] || { typed: "", startOffset: 0, completed: false };
+      const effectiveTargetText = getEffectiveTargetText(activeTranscribeIdx);
+      const a = Array.from(val);
+      const b = Array.from(effectiveTargetText);
+
+      // 커서가 줄 끝에 있을 때 스페이스바 외 불필요한 초과 글자는 쌓이지 않도록 처리
+      if (b.length === 0 && a.length > 0 && !/\s/.test(a[a.length - 1])) {
+        inputEl.value = "";
+        transcribeProgressMap[activeTranscribeIdx] = {
+          typed: "",
+          startOffset: prevProg.startOffset || 0,
+          completed: Boolean(prevProg.completed),
+          savedChars: preservedSaved
+        };
+        renderSingleGhostTargetSpans(activeTranscribeIdx);
+        return;
+      }
+
       transcribeProgressMap[activeTranscribeIdx] = {
         typed: val,
         startOffset: prevProg.startOffset || 0,
-        completed: false
+        completed: false,
+        savedChars: preservedSaved
       };
 
       if (hadNewline) {
         triggerEnterAdvanceOnCurrentTarget(inputEl);
         return;
       }
-
-      const effectiveTargetText = getEffectiveTargetText(activeTranscribeIdx);
 
       // 선택 시작 위치부터 줄 끝까지 정확히 일치하면 바로 다음 줄로 이동
       if (isFullTargetMatched(val, effectiveTargetText)) {
@@ -8891,8 +9459,6 @@
       }
 
       // 줄끝자동 OFF 기본: 끝까지 입력한 뒤 스페이스바를 누르면 다음 줄로 전환
-      const a = Array.from(val);
-      const b = Array.from(effectiveTargetText);
       if (a.length > b.length && /\s/.test(a[a.length - 1])) {
         const trimmedToEnd = a.slice(0, b.length).join("");
         const lastCh = b.length > 0 ? a[b.length - 1] : "";
@@ -8907,8 +9473,9 @@
       const target = currentSlideTranscribeTargets[tIdx];
       if (!target) return;
 
-      const prevProg = transcribeProgressMap[tIdx] || { typed: "", startOffset: 0, completed: false };
-      const startOff = prevProg.startOffset || 0;
+      const prevProg = transcribeProgressMap[tIdx] || { typed: "", startOffset: 0, completed: false, savedChars: {} };
+      const targetChars = Array.from(target.text);
+      const startOff = Math.max(0, Math.min(prevProg.startOffset || 0, targetChars.length));
       const effectiveTargetText = getEffectiveTargetText(tIdx);
 
       const tArr = Array.from(finalTypedStr || "");
@@ -8916,22 +9483,26 @@
       const evalLen = isPartialEnter ? Math.min(tArr.length, gArr.length) : gArr.length;
       const resolvedLeak = leakedChar || (tArr.length > 0 ? tArr[tArr.length - 1] : "");
 
-      const preservedChars = [];
+      const mergedSaved = { ...(prevProg.savedChars || {}) };
       for (let i = 0; i < evalLen; i++) {
+        const absIdx = startOff + i;
+        if (absIdx >= targetChars.length) break;
         if (i < tArr.length && isSpaceSkippedChar(tArr[i], gArr[i])) {
-          preservedChars.push(" ");
+          mergedSaved[absIdx] = " ";
         } else if (isPartialEnter) {
-          preservedChars.push(i < tArr.length ? tArr[i] : gArr[i]);
+          mergedSaved[absIdx] = i < tArr.length ? tArr[i] : gArr[i];
         } else {
-          preservedChars.push(gArr[i]);
+          mergedSaved[absIdx] = gArr[i];
         }
       }
 
       transcribeProgressMap[tIdx] = {
-        typed: preservedChars.join(""),
-        startOffset: startOff,
-        completed: true
+        typed: "",
+        startOffset: Math.min(targetChars.length, startOff + evalLen),
+        completed: true,
+        savedChars: mergedSaved
       };
+      transcribePreferredCaretX = null;
       isGhostIMEComposing = false;
 
       renderSingleGhostTargetSpans(tIdx);
@@ -8967,22 +9538,44 @@
       if (!target || !target.isVisible) return;
 
       clearPendingEnterAdvance();
+      clearPendingArrowMove();
+      transcribePreferredCaretX = null;
       isCurrentSlideTranscribeFinished = false;
+
+      if (activeTranscribeIdx !== tIdx) {
+        commitTypedToSavedChars(activeTranscribeIdx);
+      }
 
       const targetChars = Array.from(target.text);
       const safeOffset = Math.max(0, Math.min(Number(charOffset) || 0, Math.max(0, targetChars.length - 1)));
 
       const existingProg = transcribeProgressMap[tIdx];
       if (existingProg && existingProg.completed) {
-        transcribeProgressMap[tIdx] = { typed: "", startOffset: safeOffset, completed: false };
+        const keptSaved = {};
+        if (existingProg.savedChars) {
+          Object.keys(existingProg.savedChars).forEach(k => {
+            const idxNum = Number(k);
+            if (idxNum < safeOffset) keptSaved[idxNum] = existingProg.savedChars[k];
+          });
+        }
+        transcribeProgressMap[tIdx] = { typed: "", startOffset: safeOffset, completed: false, savedChars: keptSaved };
       } else if (existingProg) {
         if (updateStartAnchor && (existingProg.startOffset !== safeOffset || tIdx === activeTranscribeIdx)) {
-          transcribeProgressMap[tIdx] = { typed: "", startOffset: safeOffset, completed: false };
+          commitTypedToSavedChars(tIdx);
+          const keptSaved = {};
+          if (existingProg.savedChars) {
+            Object.keys(existingProg.savedChars).forEach(k => {
+              const idxNum = Number(k);
+              if (idxNum < safeOffset) keptSaved[idxNum] = existingProg.savedChars[k];
+            });
+          }
+          transcribeProgressMap[tIdx] = { typed: "", startOffset: safeOffset, completed: false, savedChars: keptSaved };
         } else if (existingProg.startOffset === undefined) {
           existingProg.startOffset = safeOffset;
+          if (!existingProg.savedChars) existingProg.savedChars = {};
         }
       } else {
-        transcribeProgressMap[tIdx] = { typed: "", startOffset: safeOffset, completed: false };
+        transcribeProgressMap[tIdx] = { typed: "", startOffset: safeOffset, completed: false, savedChars: {} };
       }
 
       if (updateStartAnchor) {
@@ -9389,10 +9982,28 @@
             return mEl && !mEl.classList.contains("hidden");
           });
         if (!anyModalOpen) {
+          const arrowDir = getArrowDirectionFromEvent(e);
+          if (arrowDir && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            if (currentSlideTranscribeTargets.length > 0) {
+              if (isCurrentSlideTranscribeFinished) {
+                const visList = getVisibleTranscribeTargetIndices();
+                if (visList.length > 0) {
+                  const isBackward = (arrowDir === "ArrowLeft" || arrowDir === "ArrowUp");
+                  const targetIdx = isBackward ? visList[visList.length - 1] : visList[0];
+                  const targetLen = Array.from(currentSlideTranscribeTargets[targetIdx].text).length;
+                  moveTranscriptionCursorTo(targetIdx, isBackward ? targetLen : 0, { swapSlot: true });
+                }
+              } else {
+                moveTranscriptionCursorByArrow(arrowDir);
+              }
+            }
+            return;
+          }
           if (e.key === "Enter") {
             e.preventDefault();
-            if (pendingEnterAdvance || (performance.now() - lastEnterAdvanceTs < 120)) return;
-            if (isSlideAllTranscribeCompleted()) {
+            if (pendingEnterAdvance || pendingArrowMove || (performance.now() - lastEnterAdvanceTs < 120)) return;
+            if (isCurrentSlideTranscribeFinished && isSlideAllTranscribeCompleted()) {
               navigateSlide(1);
             } else {
               triggerEnterAdvanceOnCurrentTarget(getActiveGhostInputElement());
@@ -10012,7 +10623,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v21";
+    const APP_VERSION = "v22";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
