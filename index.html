@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v25)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v26)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -241,11 +241,56 @@
       }
     }
 
-    /* 슬라이드 필기(형광펜/펜) 캔버스 오버레이 */
+    /* 슬라이드 필기(형광펜/펜) 캔버스 오버레이 및 모바일 좌우 스와이프 최적화 */
     #slideTouchArea,
+    #bookSlideCard,
     #slideContent {
       position: relative;
       touch-action: pan-y;
+      overscroll-behavior-x: contain;
+    }
+    #bookSlideCard.swipe-snap-back {
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .slide-swipe-indicator {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%) scale(0.92);
+      z-index: 35;
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #44403c;
+      background-color: rgba(250, 248, 245, 0.94);
+      border: 1px solid #d6ccb8;
+      box-shadow: 0 6px 16px rgba(41, 37, 36, 0.14);
+      opacity: 0;
+      transition: opacity 0.12s ease, transform 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+    }
+    .slide-swipe-indicator.is-left {
+      left: 10px;
+    }
+    .slide-swipe-indicator.is-right {
+      right: 10px;
+    }
+    .slide-swipe-indicator.is-visible {
+      opacity: 1;
+      transform: translateY(-50%) scale(1);
+    }
+    .slide-swipe-indicator.is-ready {
+      background-color: #047857;
+      border-color: #065f46;
+      color: #ffffff;
+    }
+    .slide-swipe-indicator.is-blocked {
+      background-color: rgba(245, 245, 244, 0.92);
+      border-color: #d6d3d1;
+      color: #78716c;
     }
     .slide-ink-canvas {
       position: absolute;
@@ -693,8 +738,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v25">
-        v25
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v26">
+        v26
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -10119,52 +10164,281 @@
       setCol(currentBookData.tree);
       renderTree(currentBookData.tree);
     }
-    function setupSwipeGesture() {
-      const touchArea = document.getElementById("slideTouchArea");
-      if (!touchArea) return;
+    function canNavigateSlide(dir) {
+      if (!selectedLeafNode || !selectedLeafNode.slides || selectedLeafNode.slides.length === 0) return false;
+      const stackMode = isSlideStackMode();
+      if (!stackMode) {
+        const targetIdx = currentSlideIdx + dir;
+        if (targetIdx >= 0 && targetIdx < selectedLeafNode.slides.length) {
+          return true;
+        }
+      }
+      const allNodes = getFlattenedSlideNodes();
+      const nodeIdx = allNodes.findIndex(n => n.id === selectedLeafNode.id);
+      if (dir > 0) return nodeIdx !== -1 && nodeIdx < allNodes.length - 1;
+      if (dir < 0) return nodeIdx > 0;
+      return false;
+    }
 
-      let swipePointerId = null;
+    function setupSwipeGesture() {
+      const cardEl = document.getElementById("bookSlideCard") || document.getElementById("slideTouchArea");
+      if (!cardEl) return;
+
+      // 스와이프 방향 안내 배지 생성 (이동/모아보기 공통)
+      let swipeIndicator = cardEl.querySelector(".slide-swipe-indicator");
+      if (!swipeIndicator) {
+        swipeIndicator = document.createElement("div");
+        swipeIndicator.className = "slide-swipe-indicator";
+        swipeIndicator.setAttribute("aria-hidden", "true");
+        cardEl.appendChild(swipeIndicator);
+      }
+
+      let activeTouchId = null;
       let startX = 0;
       let startY = 0;
+      let lastX = 0;
+      let lastY = 0;
+      let startTime = 0;
+      let startTarget = null;
+      let swipeLock = null; // null | "horizontal" | "vertical"
+      let activePenPointerId = null;
+      let suppressClickUntil = 0;
+      let snapBackTimer = null;
 
-      touchArea.addEventListener("pointerdown", (e) => {
-        // 펜 입력이나 두 손가락 이상 동시 터치 시 진행 중이던 스와이프 취소
-        if (e.pointerType !== "touch") {
-          swipePointerId = null;
+      const findTouchById = (touchList, id) => {
+        if (!touchList || id === null) return null;
+        for (let i = 0; i < touchList.length; i++) {
+          if (touchList[i].identifier === id) return touchList[i];
+        }
+        return null;
+      };
+
+      const canAncestorScrollHorizontally = (el, dx) => {
+        let cur = el;
+        while (cur && cur !== cardEl) {
+          if (cur.nodeType === 1 && cur.scrollWidth > cur.clientWidth + 2) {
+            const style = window.getComputedStyle(cur);
+            const overflowX = style ? style.overflowX : "";
+            if (overflowX === "auto" || overflowX === "scroll") {
+              if (dx < 0 && cur.scrollLeft + cur.clientWidth < cur.scrollWidth - 2) return true;
+              if (dx > 0 && cur.scrollLeft > 2) return true;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return false;
+      };
+
+      const clearSwipeVisuals = (animateSnapBack = false) => {
+        if (snapBackTimer) {
+          clearTimeout(snapBackTimer);
+          snapBackTimer = null;
+        }
+        if (swipeIndicator) {
+          swipeIndicator.className = "slide-swipe-indicator";
+          swipeIndicator.innerHTML = "";
+        }
+        if (animateSnapBack && cardEl.style.transform) {
+          cardEl.classList.add("swipe-snap-back");
+          cardEl.style.transform = "";
+          snapBackTimer = setTimeout(() => {
+            cardEl.classList.remove("swipe-snap-back");
+            snapBackTimer = null;
+          }, 210);
+        } else {
+          cardEl.classList.remove("swipe-snap-back");
+          cardEl.style.transform = "";
+        }
+      };
+
+      const updateSwipeVisuals = (dx) => {
+        const dir = dx < 0 ? 1 : -1;
+        const canMove = canNavigateSlide(dir);
+        const absX = Math.abs(dx);
+        const isReady = canMove && absX >= 48;
+        const maxShift = canMove ? 42 : 16;
+        const factor = canMove ? 0.34 : 0.14;
+        const shift = Math.max(-maxShift, Math.min(maxShift, dx * factor));
+
+        cardEl.classList.remove("swipe-snap-back");
+        cardEl.style.transform = `translate3d(${shift.toFixed(1)}px, 0, 0)`;
+
+        if (!swipeIndicator) return;
+        const stackMode = isSlideStackMode();
+        const sideClass = dir < 0 ? "is-left" : "is-right";
+        const stateClass = !canMove ? "is-blocked" : (isReady ? "is-ready" : "");
+
+        let label = "";
+        if (!canMove) {
+          label = dir < 0 ? "첫 슬라이드" : "마지막 슬라이드";
+        } else if (stackMode) {
+          label = dir < 0 ? "이전 목차" : "다음 목차";
+        } else {
+          label = dir < 0 ? "이전 슬라이드" : "다음 슬라이드";
+        }
+
+        const iconHtml = dir < 0
+          ? `<i class="fa-solid fa-chevron-left text-[10px]"></i><span>${label}</span>`
+          : `<span>${label}</span><i class="fa-solid fa-chevron-right text-[10px]"></i>`;
+
+        swipeIndicator.className = `slide-swipe-indicator ${sideClass} is-visible ${stateClass}`.trim();
+        swipeIndicator.innerHTML = iconHtml;
+      };
+
+      const resetSwipeState = (animateSnapBack = false) => {
+        activeTouchId = null;
+        startTarget = null;
+        swipeLock = null;
+        clearSwipeVisuals(animateSnapBack);
+      };
+
+      // S펜(스타일러스) 입력 중에는 스와이프를 즉시 차단
+      cardEl.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "pen") {
+          activePenPointerId = e.pointerId;
+          resetSwipeState(false);
+        }
+      }, true);
+
+      const clearPenPointer = (e) => {
+        if (activePenPointerId !== null && e.pointerId === activePenPointerId) {
+          activePenPointerId = null;
+        }
+      };
+      cardEl.addEventListener("pointerup", clearPenPointer, true);
+      cardEl.addEventListener("pointercancel", clearPenPointer, true);
+
+      // 가로 스와이프 직후 불필요한 클릭(회상 토글·포커스 등) 발생 방지
+      cardEl.addEventListener("click", (e) => {
+        if (performance.now() < suppressClickUntil) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }, true);
+
+      cardEl.addEventListener("touchstart", (e) => {
+        if (isInlineEditing || isInkDrawingInProgress || activePenPointerId !== null) {
+          resetSwipeState(false);
           return;
         }
-        if (isInlineEditing || isInkDrawingInProgress) return;
-        if (e.target.closest("button, a, input, textarea, select, .notion-code, .accordion-primary-trigger, .accordion-recall-badge, .accordion-inline-answer-btn, .ghost-target-box, #studyModeBanner")) return;
+        if (!selectedLeafNode || !selectedLeafNode.slides || selectedLeafNode.slides.length === 0) return;
 
-        if (swipePointerId !== null) {
-          swipePointerId = null;
+        // 두 손가락 이상 동시 터치(핀치 줌 등) 시 스와이프 취소
+        if (e.touches.length !== 1) {
+          resetSwipeState(true);
           return;
         }
 
-        swipePointerId = e.pointerId;
-        startX = e.clientX;
-        startY = e.clientY;
+        const touch = e.touches[0];
+        if (!touch || touch.touchType === "stylus") {
+          resetSwipeState(false);
+          return;
+        }
+
+        if (e.target && e.target.closest("button, a, input, textarea, select, #dotsContainer, #prompterGuideBanner, #studyModeBanner")) {
+          resetSwipeState(false);
+          return;
+        }
+
+        const sel = window.getSelection && window.getSelection();
+        if (sel && sel.toString().trim().length > 0) {
+          resetSwipeState(false);
+          return;
+        }
+
+        clearSwipeVisuals(false);
+        activeTouchId = touch.identifier;
+        startX = touch.clientX;
+        startY = touch.clientY;
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+        startTime = Date.now();
+        startTarget = e.target;
+        swipeLock = null;
       }, { passive: true });
 
-      touchArea.addEventListener("pointerup", (e) => {
-        if (swipePointerId === null || e.pointerId !== swipePointerId) return;
-        swipePointerId = null;
+      cardEl.addEventListener("touchmove", (e) => {
+        if (activeTouchId === null) return;
+        if (isInlineEditing || isInkDrawingInProgress || activePenPointerId !== null || e.touches.length !== 1) {
+          resetSwipeState(true);
+          return;
+        }
 
-        if (isInlineEditing || isInkDrawingInProgress) return;
-        if (e.pointerType !== "touch") return;
+        const touch = findTouchById(e.touches, activeTouchId);
+        if (!touch || touch.touchType === "stylus") {
+          resetSwipeState(true);
+          return;
+        }
 
-        const diffX = e.clientX - startX;
-        const diffY = e.clientY - startY;
+        lastX = touch.clientX;
+        lastY = touch.clientY;
+        const dx = lastX - startX;
+        const dy = lastY - startY;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
 
-        if (Math.abs(diffX) > Math.abs(diffY) * 1.5 && Math.abs(diffX) > 40) {
-          if (diffX > 0) navigateSlide(-1);
-          else navigateSlide(1);
+        if (swipeLock === null) {
+          if (absX < 10 && absY < 10) return;
+
+          if (absX > absY * 1.15) {
+            if (canAncestorScrollHorizontally(startTarget, dx)) {
+              swipeLock = "vertical";
+              return;
+            }
+            swipeLock = "horizontal";
+          } else {
+            swipeLock = "vertical";
+            return;
+          }
+        }
+
+        if (swipeLock === "horizontal") {
+          // 세로 스크롤/브라우저 제스처 개입을 막아 이동·모아보기 모두에서 끊김 없이 스와이프 인식
+          if (e.cancelable) {
+            e.preventDefault();
+          }
+          updateSwipeVisuals(dx);
+        }
+      }, { passive: false });
+
+      cardEl.addEventListener("touchend", (e) => {
+        if (activeTouchId === null) return;
+        const touch = findTouchById(e.changedTouches, activeTouchId);
+        if (!touch) return;
+
+        const lockedMode = swipeLock;
+        const endX = touch.clientX;
+        const endY = touch.clientY;
+        const dx = endX - startX;
+        const dy = endY - startY;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        const elapsed = Math.max(1, Date.now() - startTime);
+        const velocity = absX / elapsed;
+
+        const isDistanceTrigger = absX >= 48 && absX > absY * 1.1;
+        const isFlickTrigger = absX >= 28 && velocity >= 0.35 && elapsed <= 320 && absX > absY * 1.15;
+        const shouldNavigate = (lockedMode === "horizontal") && (isDistanceTrigger || isFlickTrigger);
+
+        if (lockedMode === "horizontal") {
+          suppressClickUntil = performance.now() + 360;
+        }
+
+        if (shouldNavigate) {
+          const dir = dx < 0 ? 1 : -1; // 왼쪽으로 밀면 다음(1), 오른쪽으로 밀면 이전(-1)
+          const canMove = canNavigateSlide(dir);
+          resetSwipeState(!canMove);
+          if (canMove) {
+            navigateSlide(dir);
+          }
+        } else {
+          resetSwipeState(lockedMode === "horizontal");
         }
       }, { passive: true });
 
-      touchArea.addEventListener("pointercancel", (e) => {
-        if (e.pointerId === swipePointerId) {
-          swipePointerId = null;
+      cardEl.addEventListener("touchcancel", () => {
+        if (activeTouchId !== null) {
+          resetSwipeState(true);
         }
       }, { passive: true });
     }
@@ -11002,7 +11276,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v25";
+    const APP_VERSION = "v26";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
