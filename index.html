@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v26)</title>
+  <title>구글 시트 연동 도서 계층 및 노션 슬라이드 뷰어 (v27)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
@@ -738,8 +738,8 @@
       </button>
 
       <!-- 현재 수정 버전 배지 -->
-      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v26">
-        v26
+      <span id="appVersionBadge" class="inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold flex-shrink-0" title="v27">
+        v27
       </span>
 
       <!-- 동기화 상태 배지 -->
@@ -7582,7 +7582,7 @@
     // - 회상 모드 활성화 시 필사 모드 기본 적용 (별도 필사 켜기 없음)
     // - 상세 설정·설명 문구·진행 통계·안내 토스트 전면 제거
     // - 배경색 변경 없음 · 검정 글자에서 필사한 부분만 빨강색 표시
-    // - 줄끝자동 OFF 기본, 원하는 줄/글자 클릭 즉시 시작, Enter 시 바로 다음 줄 이동
+    // - 다음 라인 이동은 Enter 키로만 동작 (줄 끝 자동 이동·스페이스/Tab 이동 비활성화)
     // =========================================================================
     let isAccordionRecallActive = false;
     let isTranscriptionActive = false;
@@ -8736,7 +8736,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // 고스트 필사 엔진 (검정 → 필사 부분만 빨강, 줄끝자동 OFF 고정)
+    // 고스트 필사 엔진 (검정 → 필사 부분만 빨강, Enter 전용 다음 라인 이동)
     // -------------------------------------------------------------------------
     function clearPendingEnterAdvance() {
       if (pendingEnterAdvance && pendingEnterAdvance.timer) {
@@ -9581,7 +9581,9 @@
       let effectiveTyped = typedVal;
       let isPartialEnter = false;
 
-      if (typedArr.length < targetArr.length) {
+      if (typedArr.length > targetArr.length) {
+        effectiveTyped = typedArr.slice(0, targetArr.length).join("");
+      } else if (typedArr.length < targetArr.length) {
         const tailStr = targetArr.slice(typedArr.length).join("");
         if (/^[.,!?;:~'"”’)\]\s]+$/.test(tailStr)) {
           effectiveTyped = typedVal + tailStr;
@@ -9786,10 +9788,6 @@
                 break;
               }
             }
-          } else {
-            const snapChars = Array.from(String(inputEl.value || ""));
-            const leak = snapChars.length > 0 ? snapChars[snapChars.length - 1] : "";
-            advanceToNextTranscribeLine(activeTranscribeIdx, leak);
           }
           return;
         }
@@ -9845,12 +9843,23 @@
         return;
       }
 
+      if (hadNewline) {
+        transcribeProgressMap[activeTranscribeIdx] = {
+          typed: val,
+          startOffset: prevProg.startOffset || 0,
+          completed: false,
+          savedChars: preservedSaved
+        };
+        triggerEnterAdvanceOnCurrentTarget(inputEl);
+        return;
+      }
+
       const effectiveTargetText = getEffectiveTargetText(activeTranscribeIdx);
-      const a = Array.from(val);
+      let a = Array.from(val);
       const b = Array.from(effectiveTargetText);
 
-      // 커서가 줄 끝에 있을 때 스페이스바 외 불필요한 초과 글자는 쌓이지 않도록 처리
-      if (b.length === 0 && a.length > 0 && !/\s/.test(a[a.length - 1])) {
+      // 커서가 줄 끝에 있을 때 엔터 외 불필요한 초과 글자(스페이스 포함)는 쌓이지 않도록 처리
+      if (b.length === 0 && a.length > 0) {
         inputEl.value = "";
         transcribeProgressMap[activeTranscribeIdx] = {
           typed: "",
@@ -9862,6 +9871,13 @@
         return;
       }
 
+      // 줄 끝 길이를 초과한 입력(스페이스 포함)은 다음 줄로 넘기지 않고 줄 끝에서 대기
+      if (a.length > b.length && (!isGhostIMEComposing || /\s/.test(a[a.length - 1]))) {
+        val = a.slice(0, b.length).join("");
+        inputEl.value = val;
+        a = Array.from(val);
+      }
+
       transcribeProgressMap[activeTranscribeIdx] = {
         typed: val,
         startOffset: prevProg.startOffset || 0,
@@ -9869,27 +9885,7 @@
         savedChars: preservedSaved
       };
 
-      if (hadNewline) {
-        triggerEnterAdvanceOnCurrentTarget(inputEl);
-        return;
-      }
-
-      // 선택 시작 위치부터 줄 끝까지 정확히 일치하면 바로 다음 줄로 이동
-      if (isFullTargetMatched(val, effectiveTargetText)) {
-        const valChars = Array.from(val);
-        const lastCh = valChars.length > 0 ? valChars[valChars.length - 1] : "";
-        completeTranscriptionTargetAndAdvance(activeTranscribeIdx, val, false, lastCh);
-        return;
-      }
-
-      // 줄끝자동 OFF 기본: 끝까지 입력한 뒤 스페이스바를 누르면 다음 줄로 전환
-      if (a.length > b.length && /\s/.test(a[a.length - 1])) {
-        const trimmedToEnd = a.slice(0, b.length).join("");
-        const lastCh = b.length > 0 ? a[b.length - 1] : "";
-        completeTranscriptionTargetAndAdvance(activeTranscribeIdx, trimmedToEnd, false, lastCh);
-        return;
-      }
-
+      // 다음 라인 이동은 엔터키(Enter)로만 이루어짐 (줄 끝 자동 이동 및 스페이스바 이동 비활성화)
       renderSingleGhostTargetSpans(activeTranscribeIdx);
     }
 
@@ -11276,7 +11272,7 @@
     // =========================================================================
     // 오늘의 성경 4장 뽑기 (분류 체계: 종교 > 성경 / 본문 뷰어 완독 장 제외 + 순차 4장)
     // =========================================================================
-    const APP_VERSION = "v26";
+    const APP_VERSION = "v27";
     const BIBLE_TODAY_STORAGE_PREFIX = "BOOK_BIBLE_TODAY_V6";
     let isBibleLoading = false;
     let bibleLoadError = "";
